@@ -8,8 +8,8 @@
  * because reading the knob at the wrong addresses would be meaningless.
  *
  * To add a build:
- *   1. Get that unit's HmiMain and read the _ZTV symbol addresses for
- *      CPxyCentralControlSystem::CccsRotaryEncoder and ::CccsPushButton.
+ *   1. Get that unit's HmiMain ELF and run `python tools/knob_profile.py "<tag>" <HmiMain.elf>`
+ *      (reads the two _ZTV symbol addresses for CccsRotaryEncoder and CccsPushButton).
  *   2. Confirm the state offsets at runtime with tools/dxknob_probe.
  *   3. Add a row below and verify on the car before shipping it.
  *
