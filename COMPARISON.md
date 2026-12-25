@@ -8,12 +8,12 @@ run anything that writes your CIC's EEPROM.
 |---|---|---|
 | Source code | **Public**, auditable, builds reproducibly | **Private / closed** |
 | Coding it applies | Declarative edit-set, computed from **your car's own block** | Handles coding for you (closed tooling) |
-| BMW signature | Open question (P1 test pending): edit-set alone, or off-stick signing | Produced by its own closed tooling |
+| BMW signature | Re-signed on the stick (RSA-1024 key `000003FC`, verified byte-for-byte against the car) | Produced by its own closed tooling |
 | Arming | **Disarmed by default**, marker-gated, one write attempt | Not independently verifiable (closed) |
 | On a coding mismatch | **Refuses, writes nothing** | Not independently verifiable (closed) |
 | Backup / rollback | **Backup read back before writing; auto-rollback on failure** | Not independently verifiable (closed) |
 | Unknown HmiMain build | **Clean on-screen refusal, writes nothing** | — |
-| Supported cars/builds | **CIC HIGH; F30 (`B1107-501-1123S`) verified; others need a profile** | More models/builds (mature) |
+| Supported cars/builds | **CIC HIGH; 74 CAFD versions in the catalogue (1 car-verified), keyed by the CAFD version** | More models/builds (mature) |
 
 ## What each difference means for you
 
