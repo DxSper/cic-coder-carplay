@@ -7,8 +7,8 @@ run anything that writes your CIC's EEPROM.
 | | **cic-coder-carplay** (this project) | **EWESB / "Subwoofer" V2.0.0** |
 |---|---|---|
 | Source code | **Public**, auditable, builds reproducibly | **Private / closed** |
-| Coding it applies | **Your own car's** pre-signed coding set only | Handles coding for you (closed tooling) |
-| BMW signature | **Does not generate or forge it** — bring your own signed coding | Produced by its own closed tooling |
+| Coding it applies | Declarative edit-set, computed from **your car's own block** | Handles coding for you (closed tooling) |
+| BMW signature | Open question (P1 test pending): edit-set alone, or off-stick signing | Produced by its own closed tooling |
 | Arming | **Disarmed by default**, marker-gated, one write attempt | Not independently verifiable (closed) |
 | On a coding mismatch | **Refuses, writes nothing** | Not independently verifiable (closed) |
 | Backup / rollback | **Backup read back before writing; auto-rollback on failure** | Not independently verifiable (closed) |
@@ -21,16 +21,18 @@ run anything that writes your CIC's EEPROM.
   binaries yourself (`tools/build.sh`) and check them against the published SHA256. With a
   closed tool you have to trust it. Neither is automatically safer — but only one is auditable.
 
-- **Bring-your-own-coding.** This project deliberately does **not** produce or forge BMW's
-  coding signature. It applies a coding set that is already signed for *your* car, and refuses
-  anything that doesn't match your car. That's narrower than a tool that signs for you, and
-  it's a deliberate safety and scope choice — it can't write a mismatched/forged coding onto
-  someone's car.
+- **Declarative coding.** The stick reads your car's actual block and computes the target from
+  a declarative edit-set (offset / mask / value / build ranges), then writes only the bits the
+  masks cover. It refuses when your build isn't in the catalog, the witness fields don't match,
+  or the state is inconsistent — not because your coding differs from a fixed reference. The
+  one open question is the BMW signature: a P1 test on the verified F30 (write, cycle contact,
+  re-read) decides whether the car re-verifies it — branch A, the edit-set alone suffices;
+  branch B, signing happens off-stick; branch C, refusal.
 
-- **Coverage.** Because it doesn't do its own signing and maps the iDrive knob per firmware
-  build, this project supports fewer cars today (one verified build). The closed tools cover
-  more. Adding a build here is done in the open: run the read-only probe, share the log, a
-  verified profile gets added (until then that build is refused).
+- **Coverage.** One verified build today (F30 `B1107-501-1123S`); the F10 write path is
+  validated on the bench. Coverage grows by adding catalog entries and a runtime knob scan,
+  not by rebuilding per firmware. Adding a build is done in the open: run the read-only probe,
+  share the log, the build gets a catalog entry (until then it's refused).
 
 ## What V2.0.0 did on a second unit (field observation)
 
@@ -58,7 +60,8 @@ VM work so that build can be booted and verified on the bench.
 ## The honest bottom line
 
 If you want the widest car coverage and a turnkey tool, the closed tools do more. If you want
-to **see exactly what runs on your car**, with explicit safety gates and no forged signatures,
-that's what this project is for — and it only works from your car's own coding.
+to **see exactly what runs on your car**, with explicit safety gates and refusal logs collected
+on the stick, that's what this project is for — it judges your car against a published build
+catalog and writes only the bits the catalog says.
 
 Not affiliated with, or derived from, the closed tools. Credited as inspiration only.
