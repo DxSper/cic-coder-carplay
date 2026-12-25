@@ -97,5 +97,6 @@ If you want your build added, the probe + log procedure is in the discussion thr
 
 - Inspired by the closed-source EWESB / "Subwoofer" CIC coder: this project is an
   independent, open reimplementation — different code, no shared binaries.
+- How it differs from those closed tools: see [COMPARISON.md](COMPARISON.md).
 
 Not affiliated with BMW or Apple.
