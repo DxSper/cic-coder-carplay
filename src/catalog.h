@@ -22,9 +22,28 @@ static const struct edit_entry EDITS_1123S[] = {
     { "CONNECTED_DRIVE",   56, 1, 0x40, 0x40 },
 };
 
+/*
+ * Witnesses for B1107-501-1123S, from the PSdzData CAFD dictionary
+ * (CAFD_000000F9): each edited parameter's valid values. The four 1-bit params
+ * accept {nicht_aktiv, aktiv}; REMOTE_HMI is 3-bit (mask 0x38) with the three
+ * documented states {nicht_aktiv=0x00, aktiv=0x08, restricted=0x10} — one-hot,
+ * bit 5 (0x20) is reserved and any other pattern is refused. The current field
+ * must be plausible BEFORE the verdict goes green; the F30's own values
+ * (REMOTE_HMI=0x00, A4A=0x00, TERMINAL_UI=0x00, A4A_REMOTE_APPS=0x00,
+ * CONNECTED_DRIVE=0x40) all pass.
+ */
+static const struct witness_entry WITNESSES_1123S[] = {
+    { "REMOTE_HMI",      19, 0x38, 3, { 0x00, 0x08, 0x10 } },
+    { "A4A",             19, 0x80, 2, { 0x00, 0x80 } },
+    { "TERMINAL_UI",     49, 0x08, 2, { 0x00, 0x08 } },
+    { "A4A_REMOTE_APPS", 56, 0x04, 2, { 0x00, 0x04 } },
+    { "CONNECTED_DRIVE", 56, 0x40, 2, { 0x00, 0x40 } },
+};
+
 static const struct catalog_entry CATALOG[] = {
     { "B1107-501-1123S", "M15361A/M11232A", "voiture", EDITS_1123S,
-      (int)(sizeof EDITS_1123S / sizeof EDITS_1123S[0]) },
+      (int)(sizeof EDITS_1123S / sizeof EDITS_1123S[0]),
+      WITNESSES_1123S, (int)(sizeof WITNESSES_1123S / sizeof WITNESSES_1123S[0]) },
 };
 #define N_CATALOG ((int)(sizeof CATALOG / sizeof CATALOG[0]))
 

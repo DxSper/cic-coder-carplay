@@ -32,12 +32,25 @@ struct edit_entry {
     unsigned    value;   /* target value; only bits inside `mask` are written */
 };
 
+/* Witness: a field whose current value must be PLAUSIBLE before the verdict can
+ * go green. Derived from the PSdzData CAFD dictionary (per-parameter valid values).
+ * `valid` holds the plausible (byte & mask) values; n_valid is 1..4. */
+struct witness_entry {
+    const char *name;
+    unsigned    offset;   /* byte offset in the block */
+    unsigned char mask;   /* field bits in that byte */
+    unsigned char n_valid;
+    unsigned char valid[4];
+};
+
 struct catalog_entry {
     const char *build;   /* key: HmiMain build string, e.g. "B1107-501-1123S" */
     const char *istufe;  /* informational only, e.g. "M15361A/M11232A" */
     const char *status;  /* "theorique" | "banc" | "voiture" */
     const struct edit_entry *edits;
     int          n_edits;
+    const struct witness_entry *witnesses;
+    int          n_witnesses;
 };
 
 /* Returns 0 when valid; otherwise -1 with the reason in err[0..err_len). */

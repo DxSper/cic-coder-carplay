@@ -84,7 +84,7 @@ int main(void)
         unsigned char cur[EDIT_BLOCK_LEN], target[EDIT_BLOCK_LEN];
         memset(cur, 0, sizeof cur);
         cur[19] = 0x44; cur[49] = 0x10; cur[56] = 0x6a;
-        if (compute_verdict("B1107-501-1123S", cur, target, err, sizeof err, 1, 1, 1) == VERDICT_COMPATIBLE)
+        if (compute_verdict("B1107-501-1123S", cur, target, err, sizeof err, 1, 1) == VERDICT_COMPATIBLE)
             printf("ok   verdict compatible (prereqs ok)\n");
         else { failures++; printf("FAIL verdict compatible: %s\n", err); }
     }
@@ -92,24 +92,34 @@ int main(void)
         unsigned char cur[EDIT_BLOCK_LEN], target[EDIT_BLOCK_LEN];
         memset(cur, 0, sizeof cur);
         cur[19] = 0xcc; cur[49] = 0x18; cur[56] = 0x6e;
-        if (compute_verdict("B1107-501-1123S", cur, target, err, sizeof err, 1, 1, 1) == VERDICT_DEJA_CODE)
+        if (compute_verdict("B1107-501-1123S", cur, target, err, sizeof err, 1, 1) == VERDICT_DEJA_CODE)
             printf("ok   verdict deja code\n");
         else { failures++; printf("FAIL verdict deja code: %s\n", err); }
     }
     {
         unsigned char cur[EDIT_BLOCK_LEN], target[EDIT_BLOCK_LEN];
         memset(cur, 0, sizeof cur);
-        if (compute_verdict("UNKNOWN", cur, target, err, sizeof err, 1, 1, 1) == VERDICT_INCOMPATIBLE)
+        if (compute_verdict("UNKNOWN", cur, target, err, sizeof err, 1, 1) == VERDICT_INCOMPATIBLE)
             printf("ok   verdict build absent -> %s\n", err);
         else { failures++; printf("FAIL verdict build absent\n"); }
     }
     {
         unsigned char cur[EDIT_BLOCK_LEN], target[EDIT_BLOCK_LEN];
         memset(cur, 0, sizeof cur);
-        cur[19] = 0x44;
-        if (compute_verdict("B1107-501-1123S", cur, target, err, sizeof err, 0, 1, 1) == VERDICT_INCOMPATIBLE)
-            printf("ok   verdict fail-closed witnesses -> %s\n", err);
-        else { failures++; printf("FAIL verdict fail-closed witnesses\n"); }
+        cur[19] = 0x20;   /* REMOTE_HMI = 0x20 : hors valeurs plausibles */
+        if (compute_verdict("B1107-501-1123S", cur, target, err, sizeof err, 1, 1) == VERDICT_INCOMPATIBLE
+            && strstr(err, "REMOTE_HMI"))
+            printf("ok   verdict witness hors valeurs -> %s\n", err);
+        else { failures++; printf("FAIL verdict witness hors valeurs: %s\n", err); }
+    }
+    {
+        struct edit_entry e[] = { mk("x", 0, 1, 0x38, 0x08) };
+        struct catalog_entry c = { "T", "i", "theorique", e, 1, 0, 0 };
+        unsigned char cur[EDIT_BLOCK_LEN];
+        memset(cur, 0, sizeof cur);
+        if (!witnesses_ok(&c, cur, err, sizeof err) && strstr(err, "temoins"))
+            printf("ok   entry sans temoins -> %s\n", err);
+        else { failures++; printf("FAIL entry sans temoins: %s\n", err); }
     }
 
     if (carplay_prereq_ok("."))
@@ -136,6 +146,32 @@ int main(void)
         if (!signature_policy_ok(sig, err, sizeof err) && strstr(err, "KEY_ID_UNKNOWN"))
             printf("ok   signature policy unknown -> %s\n", err);
         else { failures++; printf("FAIL signature policy unknown\n"); }
+    }
+
+    {
+        unsigned char cur[EDIT_BLOCK_LEN], target[EDIT_BLOCK_LEN];
+        unsigned char bad_sig[4] = { 0xDE, 0xAD, 0xBE, 0xEF };
+        unsigned char ok_sig[4] = { 0x00, 0x00, 0x03, 0xFC };
+        memset(cur, 0, sizeof cur);
+        cur[19] = 0x44;
+        if (verdict_gate("B1107-501-1123S", cur, bad_sig, ".", target, err, sizeof err) == VERDICT_INCOMPATIBLE && strstr(err, "KEY_ID_UNKNOWN"))
+            printf("ok   verdict gate unknown BL_ID -> %s\n", err);
+        else { failures++; printf("FAIL verdict gate unknown BL_ID: %s\n", err); }
+        if (verdict_gate("B1107-501-1123S", cur, ok_sig, "", target, err, sizeof err) == VERDICT_INCOMPATIBLE && strstr(err, "MFi"))
+            printf("ok   verdict gate missing MFi -> %s\n", err);
+        else { failures++; printf("FAIL verdict gate missing MFi: %s\n", err); }
+        if (verdict_gate("B1107-501-1123S", cur, ok_sig, ".", target, err, sizeof err) == VERDICT_COMPATIBLE)
+            printf("ok   verdict gate compatible (witnesses + signature + MFi)\n");
+        else { failures++; printf("FAIL verdict gate compatible: %s\n", err); }
+    }
+    {
+        unsigned char cur[EDIT_BLOCK_LEN], target[EDIT_BLOCK_LEN];
+        unsigned char ok_sig[4] = { 0x00, 0x00, 0x03, 0xFC };
+        memset(cur, 0, sizeof cur);
+        cur[19] = 0x20;   /* REMOTE_HMI hors valeurs plausibles */
+        if (verdict_gate("B1107-501-1123S", cur, ok_sig, ".", target, err, sizeof err) == VERDICT_INCOMPATIBLE && strstr(err, "REMOTE_HMI"))
+            printf("ok   verdict gate witness hors valeurs -> %s\n", err);
+        else { failures++; printf("FAIL verdict gate witness hors valeurs: %s\n", err); }
     }
 
     if (failures) { printf("%d failure(s)\n", failures); return 1; }
