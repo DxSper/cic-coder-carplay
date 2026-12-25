@@ -638,7 +638,12 @@ int main(int argc, char **argv)
                 return finish(RC_ERR);
             }
         }
-        if (ncd_reconstruct(cur_hmi, ncd_blk, CAFD_HEADER_1123S, cur_sig, ncd648)) {
+        unsigned char hdr8[8];
+        if (read_n("/dev/eeprom/Coding/Cod_Master/CAF_ID", hdr8, 8)) {
+            lg("ABORT: lecture CAF_ID impossible (%s). Aucune ecriture.", strerror(errno));
+            return finish(RC_ERR);
+        }
+        if (ncd_reconstruct(cur_hmi, ncd_blk, hdr8, cur_sig, ncd648)) {
             lg("ABORT: reconstruction des 648 octets impossible (cle differente ou coding modifie). Aucune ecriture.");
             return finish(RC_MISMATCH);
         }
