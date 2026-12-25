@@ -23,3 +23,5 @@ __pycache__/
 
 # local draft, not published
 ANNOUNCE-DRAFT.md
+
+dist/
