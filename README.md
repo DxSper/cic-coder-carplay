@@ -126,3 +126,8 @@ If you want your build added, the probe + log procedure is in the discussion thr
 - How it differs from those closed tools: see [COMPARISON.md](COMPARISON.md).
 
 Not affiliated with BMW or Apple.
+
+## Contact
+
+[@0xSper on SpoolStreet](https://spoolstreet.com/members/0xsper.19457/) — send a DM there for
+build requests or questions.
