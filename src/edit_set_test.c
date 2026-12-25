@@ -3,6 +3,7 @@
 #include <string.h>
 #include "edit_set.h"
 #include "catalog.h"
+#include "verdict.h"
 
 static int failures = 0;
 
@@ -76,6 +77,38 @@ int main(void)
         if (out[19] == 0xcc && out[49] == 0x18 && out[56] == 0x6e)
             printf("ok   apply matches Q3 (b19 0xcc, b49 0x18, b56 0x6e)\n");
         else { failures++; printf("FAIL apply: b19=0x%02x b49=0x%02x b56=0x%02x\n", out[19], out[49], out[56]); }
+    }
+
+    {
+        unsigned char cur[EDIT_BLOCK_LEN], target[EDIT_BLOCK_LEN];
+        memset(cur, 0, sizeof cur);
+        cur[19] = 0x44; cur[49] = 0x10; cur[56] = 0x6a;
+        if (compute_verdict("B1107-501-1123S", cur, target, err, sizeof err, 1, 1, 1) == VERDICT_COMPATIBLE)
+            printf("ok   verdict compatible (prereqs ok)\n");
+        else { failures++; printf("FAIL verdict compatible: %s\n", err); }
+    }
+    {
+        unsigned char cur[EDIT_BLOCK_LEN], target[EDIT_BLOCK_LEN];
+        memset(cur, 0, sizeof cur);
+        cur[19] = 0xcc; cur[49] = 0x18; cur[56] = 0x6e;
+        if (compute_verdict("B1107-501-1123S", cur, target, err, sizeof err, 1, 1, 1) == VERDICT_DEJA_CODE)
+            printf("ok   verdict deja code\n");
+        else { failures++; printf("FAIL verdict deja code: %s\n", err); }
+    }
+    {
+        unsigned char cur[EDIT_BLOCK_LEN], target[EDIT_BLOCK_LEN];
+        memset(cur, 0, sizeof cur);
+        if (compute_verdict("UNKNOWN", cur, target, err, sizeof err, 1, 1, 1) == VERDICT_INCOMPATIBLE)
+            printf("ok   verdict build absent -> %s\n", err);
+        else { failures++; printf("FAIL verdict build absent\n"); }
+    }
+    {
+        unsigned char cur[EDIT_BLOCK_LEN], target[EDIT_BLOCK_LEN];
+        memset(cur, 0, sizeof cur);
+        cur[19] = 0x44;
+        if (compute_verdict("B1107-501-1123S", cur, target, err, sizeof err, 0, 1, 1) == VERDICT_INCOMPATIBLE)
+            printf("ok   verdict fail-closed witnesses -> %s\n", err);
+        else { failures++; printf("FAIL verdict fail-closed witnesses\n"); }
     }
 
     if (failures) { printf("%d failure(s)\n", failures); return 1; }
