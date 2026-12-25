@@ -1,0 +1,41 @@
+CarPlay for your CIC HIGH - quick start
+=======================================
+
+This stick codes your BMW CIC HIGH for CarPlay, then installs CarPlay.
+No laptop, no E-Sys. One knob press confirms.
+
+WHAT YOU NEED
+  - a USB stick formatted FAT32
+  - the release zip
+
+SETUP (on a computer)
+  1. Format the stick FAT32.
+  2. Unzip the release to the ROOT of the stick. copie_scr.sh must be at the
+     top level of the stick, not inside a folder.
+
+IN THE CAR
+  1. Ignition on, wait for the CIC main menu.
+  2. Insert the stick. The "0XSPER CODER" menu appears (up to 1 minute).
+  3. Turn to "APPLY CODING AND INSTALL CARPLAY", press. On the confirmation
+     page, one notch to "YES, WRITE", press.
+     Do not remove the stick, do not switch off the ignition.
+  4. "CODING DONE - OK", then CarPlay installs and the CIC restarts once. Wait.
+  5. CarPlay: CD/Multimedia > Apple CarPlay. iPhone on the USB cable, or a
+     wireless dongle with the RTL8821CU chip.
+
+IF IT DID NOT WORK
+  - The stick refuses and writes NOTHING to your CIC. It saves the reason and
+    your car's details to the stick.
+  - Send these files (no personal data, only head-unit info and coding):
+        LOGS/CICINFO.TXT, CODINGMENU.TXT, DXMENU.TXT, and the BACKUP/ folder.
+
+ONE WRITE PER STICK
+  - The stick is armed for one coding attempt. To arm it again, create an empty
+    file CFW/fsprobe_write.marker at the stick root.
+
+SAFETY
+  - Your coding is backed up before the first byte is written.
+  - If the screen turns red "KEEP IGNITION ON", push the knob: it restores the
+    original coding.
+
+More details: README-INSTALL.txt on the stick.

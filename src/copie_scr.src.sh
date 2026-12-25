@@ -45,10 +45,43 @@ else
 fi
 rm -f "$M" 2>/dev/null
 sync 2>/dev/null
-# 10 = codage ecrit et relu, 12 = deja code ; tout autre resultat : CarPlay n'est pas installe
+# Diagnostic pour un build/caisse hors liste : rien n'est ecrit, on collecte tout
+# ce qui permet d'ajouter le build. Les blocs du coding de la voiture sont deja
+# sauvegardes par le writer dans BACKUP/<epoch>/*.car.bin.
+collect_logs() {
+  mkdir -p "$USB/LOGS" 2>/dev/null
+  L="$USB/LOGS/CICINFO.TXT"
+  {
+    echo "== uname";              uname -a 2>&1
+    echo "== df";                 df 2>&1
+    echo "== pidin";              pidin 2>&1
+    echo "== pidin HmiMain mem";  pidin -p HmiMain mem 2>&1
+    echo "== /lib/dll";           ls /lib/dll 2>&1
+    echo "== plugins";            ls /mnt/EFS_RO/Hmi/data/ro/Plugins 2>&1
+    echo "== eeprom coding";      ls /dev/eeprom/Coding 2>&1
+    echo "== stick BACKUP";       ls "$USB/BACKUP" 2>&1
+  } > "$L" 2>&1
+  cat > "$USB/SEND-LOGS.txt" <<'EOF'
+CARPLAY NOT APPLIED - SEND THESE FILES
+======================================
+This CIC build is not in the supported list yet. Nothing was written to your CIC.
+
+Send these files from the stick (no personal data, only head-unit info + coding):
+  LOGS/CICINFO.TXT
+  CODINGMENU.TXT
+  DXMENU.TXT
+  BACKUP/  (the newest folder)
+
+We use them to add your build. Your CIC is unchanged.
+EOF
+  sync 2>/dev/null
+}
+
+# 10 = codage ecrit et relu, 12 = deja code ; 14 = retrait ; sinon : refus/echec
 case "$rc" in
 10|12) echo "CarPlay : installation" >> "$LOG" 2>&1; ksh "$USB/carplay/install.sh" ;;
 14)    echo "CarPlay : retrait" >> "$LOG" 2>&1; ksh "$USB/carplay/remove.sh" ;;
+*)     echo "rc=$rc : rien d'ecrit, collecte des logs" >> "$LOG" 2>&1; collect_logs ;;
 esac
 echo "fin autorun" >> "$LOG" 2>&1
 sync 2>/dev/null
