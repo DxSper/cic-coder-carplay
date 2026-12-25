@@ -4,6 +4,7 @@
 #include "edit_set.h"
 #include "catalog.h"
 #include "verdict.h"
+#include "prereq.h"
 
 static int failures = 0;
 
@@ -110,6 +111,19 @@ int main(void)
             printf("ok   verdict fail-closed witnesses -> %s\n", err);
         else { failures++; printf("FAIL verdict fail-closed witnesses\n"); }
     }
+
+    if (carplay_prereq_ok("."))
+        printf("ok   MFi prereq present + intact\n");
+    else { failures++; printf("FAIL MFi prereq present\n"); }
+    if (!carplay_prereq_ok(""))
+        printf("ok   MFi prereq empty usb -> absent\n");
+    else { failures++; printf("FAIL MFi prereq empty usb\n"); }
+    if (!carplay_prereq_ok(0))
+        printf("ok   MFi prereq null usb -> absent\n");
+    else { failures++; printf("FAIL MFi prereq null usb\n"); }
+    if (!carplay_prereq_ok("/nonexistent-dx-xyz"))
+        printf("ok   MFi prereq missing dir -> absent\n");
+    else { failures++; printf("FAIL MFi prereq missing dir\n"); }
 
     if (failures) { printf("%d failure(s)\n", failures); return 1; }
     printf("all edit-set validation checks passed\n");
