@@ -2,6 +2,8 @@
 #define DX_NCD_SIGN_H
 #include <stdint.h>
 #include <string.h>
+#include "edit_set.h"
+#include "catalog.h"
 #include "key_000003FC.h"
 
 /* NCD signer for the CIC, on-stick: MD5 (RFC 1321) + RSA-1024 (e=3) with CRT.
@@ -256,6 +258,15 @@ static void ncd_sign_132(const unsigned char *coding648, unsigned char *sig132)
         sig132[4 + 4*w + 2] = s_be[src + 2];
         sig132[4 + 4*w + 3] = s_be[src + 3];
     }
+}
+
+/* Modify the HMI (first 120 of the 648 signed bytes) per the edit-set, then sign. */
+static void ncd_apply_and_sign(const unsigned char *ncd648, const struct catalog_entry *ce,
+                               unsigned char *out648, unsigned char *sig132)
+{
+    memcpy(out648, ncd648, 648);
+    edit_set_apply(ce, ncd648, out648);
+    ncd_sign_132(out648, sig132);
 }
 
 #endif

@@ -28,7 +28,7 @@ static const struct catalog_entry CATALOG[] = {
 };
 #define N_CATALOG ((int)(sizeof CATALOG / sizeof CATALOG[0]))
 
-static const struct catalog_entry *catalog_find(const char *build)
+static inline const struct catalog_entry *catalog_find(const char *build)
 {
     int i;
     if (build == 0) return 0;
