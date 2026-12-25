@@ -136,27 +136,27 @@ int main(void)
     else { failures++; printf("FAIL MFi prereq missing dir\n"); }
 
     {
-        unsigned char sig[4] = { 0x00, 0x00, 0x03, 0xFC };
+        unsigned char sig[4] = { 0x00, 0x00, 0x00, 0x20 };
         if (signature_policy_ok(sig, err, sizeof err))
-            printf("ok   signature policy BL_ID 000003FC known\n");
-        else { failures++; printf("FAIL signature policy known: %s\n", err); }
+            printf("ok   signature policy prefixe 00000020 valide\n");
+        else { failures++; printf("FAIL signature policy valid: %s\n", err); }
     }
     {
-        unsigned char sig[4] = { 0x00, 0x00, 0x00, 0x00 };
-        if (!signature_policy_ok(sig, err, sizeof err) && strstr(err, "KEY_ID_UNKNOWN"))
-            printf("ok   signature policy unknown -> %s\n", err);
-        else { failures++; printf("FAIL signature policy unknown\n"); }
+        unsigned char sig[4] = { 0xDE, 0xAD, 0xBE, 0xEF };
+        if (!signature_policy_ok(sig, err, sizeof err) && strstr(err, "Signature non valide"))
+            printf("ok   signature policy garbage -> %s\n", err);
+        else { failures++; printf("FAIL signature policy garbage\n"); }
     }
 
     {
         unsigned char cur[EDIT_BLOCK_LEN], target[EDIT_BLOCK_LEN];
         unsigned char bad_sig[4] = { 0xDE, 0xAD, 0xBE, 0xEF };
-        unsigned char ok_sig[4] = { 0x00, 0x00, 0x03, 0xFC };
+        unsigned char ok_sig[4] = { 0x00, 0x00, 0x00, 0x20 };
         memset(cur, 0, sizeof cur);
         cur[19] = 0x44;
-        if (verdict_gate("B1107-501-1123S", cur, bad_sig, ".", target, err, sizeof err) == VERDICT_INCOMPATIBLE && strstr(err, "KEY_ID_UNKNOWN"))
-            printf("ok   verdict gate unknown BL_ID -> %s\n", err);
-        else { failures++; printf("FAIL verdict gate unknown BL_ID: %s\n", err); }
+        if (verdict_gate("B1107-501-1123S", cur, bad_sig, ".", target, err, sizeof err) == VERDICT_INCOMPATIBLE && strstr(err, "Signature non valide"))
+            printf("ok   verdict gate signature non valide -> %s\n", err);
+        else { failures++; printf("FAIL verdict gate signature non valide: %s\n", err); }
         if (verdict_gate("B1107-501-1123S", cur, ok_sig, "", target, err, sizeof err) == VERDICT_INCOMPATIBLE && strstr(err, "MFi"))
             printf("ok   verdict gate missing MFi -> %s\n", err);
         else { failures++; printf("FAIL verdict gate missing MFi: %s\n", err); }
@@ -166,7 +166,7 @@ int main(void)
     }
     {
         unsigned char cur[EDIT_BLOCK_LEN], target[EDIT_BLOCK_LEN];
-        unsigned char ok_sig[4] = { 0x00, 0x00, 0x03, 0xFC };
+        unsigned char ok_sig[4] = { 0x00, 0x00, 0x00, 0x20 };
         memset(cur, 0, sizeof cur);
         cur[19] = 0x20;   /* REMOTE_HMI hors valeurs plausibles */
         if (verdict_gate("B1107-501-1123S", cur, ok_sig, ".", target, err, sizeof err) == VERDICT_INCOMPATIBLE && strstr(err, "REMOTE_HMI"))
