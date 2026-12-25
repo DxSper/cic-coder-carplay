@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
-"""Assemble a ready USB key folder: key/ (with the bundled MFi identity) + YOUR coding files.
+"""Assemble a ready USB key folder from the key/ template (binaries + CarPlay + MFi).
 
-  python tools/make_key.py --coding DIR --out DIR [--arm] [--mfi DIR]
+  python tools/make_key.py --out DIR [--arm] [--mfi DIR]
 
---coding  Cod_Master_HMI.orig.bin / .mod.bin (120 bytes), Signature.orig.bin / .mod.bin (132 bytes)
 --mfi     optional override: certificate.p7b, identity.pk8. Default: key/MFI/ (bundled test identity)
 --out     new or empty folder; copy its content to the root of the FAT32 stick
 --arm     adds CFW/fsprobe_write.marker: ONE write attempt. Without it nothing can be coded.
@@ -16,14 +15,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from encdec_sh import transform
 
 ROOT = Path(__file__).resolve().parent.parent
-CODING = {"Cod_Master_HMI.orig.bin": 120, "Cod_Master_HMI.mod.bin": 120,
-          "Signature.orig.bin": 132, "Signature.mod.bin": 132}
 MFI = ("certificate.p7b", "identity.pk8")
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--coding", type=Path, required=True)
     ap.add_argument("--mfi", type=Path)
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--arm", action="store_true")
@@ -36,11 +32,6 @@ def main():
              if p.is_file() and "MFI" not in p.relative_to(ROOT / "key").parts}
     # the key's autorun is always the encoded form of the readable source
     files["copie_scr.sh"] = transform((ROOT / "src/copie_scr.src.sh").read_bytes())
-    for name, size in CODING.items():
-        p = a.coding / name
-        if not p.is_file() or p.stat().st_size != size:
-            ap.error(f"{p}: missing, or not {size} bytes")
-        files["CFW/" + name] = p.read_bytes()
     mfi_added = False
     mfi_dir = a.mfi or (ROOT / "key" / "MFI")
     if mfi_dir.is_dir():
