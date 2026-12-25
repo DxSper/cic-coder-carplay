@@ -4,7 +4,7 @@ Tout sur banc out-accel (flash volatile, isole). Oracle d'etat = e2pdump (flush+
 Writer = cic-coder-carplay/out/remotehmi_writer (frais). Faute = libfault.so (LD_PRELOAD).
 Baseline VERT = EEPROM stage avec la paire reelle F30 (f30_real648 + f30_realsig),
 CAF_ID -> version 007_006_059 (au catalogue). Rien sur voiture."""
-import sys, os, time, struct, shutil, subprocess
+import sys, os, time, re, struct, shutil, subprocess, threading
 from pathlib import Path
 sys.path.insert(0, "."); import cicvm, fastmatrix
 
@@ -13,6 +13,7 @@ MAT  = Path(r"C:/Users/despe/BMW-F30/09-Research/_usbwork/e2p_matrix")
 UNT  = Path(r"C:/Users/despe/BMW-F30/09-Research/_untrusted")
 ACC  = Path(r"C:/Users/despe/BMW-F30/09-Research/_usbwork/e2p_accel")
 MKFAT= Path(r"C:/Users/despe/BMW-F30/09-Research/_usbwork/mkfat16.py")
+LIBS = Path(r"C:/Users/despe/BMW-F30/09-Research/CIC-Coder-CFW/build/dxcoder")
 
 f30   = (UNT/"f30_real648.bin").read_bytes()
 rsig  = (UNT/"f30_realsig.bin").read_bytes()
@@ -50,6 +51,10 @@ def build_stick(img):
     (Path(d)/"CFW/remotehmi_writer").write_bytes((REPO/"out/remotehmi_writer").read_bytes())
     (Path(d)/"CFW/libfault.so").write_bytes((MAT/"libfault.so").read_bytes())
     (Path(d)/"CFW/e2pdump").write_bytes((MAT/"e2pdump").read_bytes())
+    # outils menu (case 5) : dxmenu + libs graphiques
+    (Path(d)/"CFW/dxmenu").write_bytes((REPO/"out/dxmenu").read_bytes())
+    (Path(d)/"CFW/libgf.so.1").write_bytes((LIBS/"libgf.so.1").read_bytes())
+    (Path(d)/"CFW/libproject_qnxapp_collect_srvlayermanager_client.so").write_bytes((LIBS/"libproject_qnxapp_collect_srvlayermanager_client.so").read_bytes())
     (Path(d)/"MFI/identity.pk8").write_bytes((REPO/"key/MFI/identity.pk8").read_bytes())
     (Path(d)/"MFI/certificate.p7b").write_bytes((REPO/"key/MFI/certificate.p7b").read_bytes())
     # blocs de stage (base + variantes)
@@ -72,6 +77,14 @@ def build_stick(img):
             (ud/"key/MFI/certificate.p7b").write_bytes((REPO/"key/MFI/certificate.p7b").read_bytes())
         else:
             os.makedirs(ud/"key", exist_ok=True); (ud/"key/.keep").write_bytes(b"")
+    # usbdir dedie au menu (case 5) : dxmenu y trouve le writer + le marqueur d'armement
+    mu=Path(d)/"run_menu"
+    os.makedirs(mu/"CFW"); os.makedirs(mu/"key/MFI"); os.makedirs(mu/"BACKUP")
+    (mu/"BACKUP/.keep").write_bytes(b"")
+    (mu/"CFW/remotehmi_writer").write_bytes((REPO/"out/remotehmi_writer").read_bytes())
+    (mu/"CFW/fsprobe_write.marker").write_bytes(b"1\n")
+    (mu/"key/MFI/identity.pk8").write_bytes((REPO/"key/MFI/identity.pk8").read_bytes())
+    (mu/"key/MFI/certificate.p7b").write_bytes((REPO/"key/MFI/certificate.p7b").read_bytes())
     subprocess.run([sys.executable,"-I",str(MKFAT),d,str(img)],check=True,stdout=subprocess.DEVNULL)
 
 def g(c,t=60):
@@ -117,8 +130,52 @@ def run_writer(usb, mode, armed=True, preload=None, faultenv=""):
             except: rc=None
     return rc,o
 
+def run_menu(mnt, confirm_yes):
+    """Pilote le menu iDrive headless (dxmenu) une fois ; -> (log, dump_bytes_D0_b19).
+    dxmenu tourne au PREMIER PLAN dans un thread (il tient ser1) ; la molette est pilotee
+    par UDP (vm.knob, independant de ser1). Le polling live du log est impossible (ser1
+    occupe + un seul shell ; dxmenu en arriere-plan ne logge pas) : on assert sur le log final."""
+    u="%s/run_menu"%mnt
+    for k in ("HMI","ExBox","Audio_System","Telefon_Telematik_Online","System_Adjustment","APIX","CAF_ID","SIG","BHMI"):
+        gg("cp %s/stage/%s %s"%(mnt,k,EEP[k]))
+    gg("sync; rm -f /tmp/DXMENU.TXT")
+    holder={}
+    def _menu():
+        holder['out']=g("cd /tmp; DXMENU_HEADLESS=1 DXMENU_LOG=/tmp CIC_USB_DIR=%s LD_LIBRARY_PATH=/tmp /tmp/dxmenu 300 40 2>&1"%u, 80)
+    th=threading.Thread(target=_menu); th.start()
+    time.sleep(5.0)                                   # menu pret (verdict + page 0)
+    vm.knob.rotate(6); time.sleep(2.0)                # nav -> sel=6 (APPLY)
+    vm.knob.key(8,True); time.sleep(0.25); vm.knob.key(8,False)   # push central = code 8 -> S_CONFIRM
+    time.sleep(2.5)
+    if confirm_yes:
+        vm.knob.rotate(1); time.sleep(1.5)            # tourner -> OUI
+    vm.knob.key(8,True); time.sleep(0.25); vm.knob.key(8,False)   # push (OUI si tourne, sinon defaut NON)
+    th.join(70)
+    log=gg("cat /tmp/DXMENU.TXT 2>/dev/null")
+    dump=gg("/tmp/e2pd")
+    b19=None
+    m=re.search(r"D0\s+\d+\s+([0-9a-f]+)",dump)
+    if m: b19=int(m.group(1)[38:40],16)
+    return log,b19
+
+def menu_case(mnt, confirm_yes, want_write, retries=1):
+    """Rejoue run_menu avec un retry borne si le menu n'a pas abouti (robustesse CI)."""
+    for attempt in range(retries+1):
+        log,b19=run_menu(mnt, confirm_yes)
+        res=re.search(r"result=(-?\d+)\s+writer_rc=(-?\d+)",log)
+        wrote=("writer rc=" in log)
+        reached=("sel=6" in log)
+        if want_write:
+            ok = res is not None and res.group(1)=="10" and res.group(2)=="0" and b19==0xcc
+        else:
+            ok = (not wrote) and b19==0x44 and (res is None or res.group(1)!="10")
+        if ok or (reached and not want_write): return log,b19,res,wrote,ok
+        if attempt<retries: print("   (menu retry %d : sel6=%s res=%s)"%(attempt+1,reached,res.group(1) if res else "?"))
+    return log,b19,res,wrote,ok
+
 if __name__=="__main__":
   vm=cicvm.VM("ci_gate")
+  allpass=False
   try:
       vm.snap("read", fastmatrix.READY.as_posix()); vm.shell()
       img=vm.dir/"ci.img"; build_stick(img)
@@ -127,6 +184,9 @@ if __name__=="__main__":
       gg("cp %s/CFW/remotehmi_writer /tmp/rhw; chmod 755 /tmp/rhw"%mnt)
       gg("cp %s/CFW/e2pdump /tmp/e2pd; chmod 755 /tmp/e2pd"%mnt)
       gg("cp %s/CFW/libfault.so /tmp/libfault.so"%mnt)
+      # outils menu (case 5) hors FAT (noexec)
+      gg("cp %s/CFW/dxmenu /tmp/dxmenu; chmod 755 /tmp/dxmenu"%mnt)
+      gg("cp %s/CFW/libgf.so.1 /tmp/; cp %s/CFW/libproject_qnxapp_collect_srvlayermanager_client.so /tmp/"%(mnt,mnt))
       print("writer:", gg("ls -l /tmp/rhw").strip())
 
       TGT_B19=0xcc
@@ -190,13 +250,29 @@ if __name__=="__main__":
       check("6_mix_incoherent_refuse", rc==2 and before==after,
             "rc=%s (att 2 reconstruction impossible) inchange=%s"%(rc, before==after))
 
+      # ---------- CASE 5b : menu -> "pas d'ecriture sans OUI" (headless) ----------
+      # APPLY puis push SANS tourner -> S_CONFIRM defaut yes=0 -> annule -> AUCUNE ecriture.
+      vm.knob.announce()
+      log,b19,res,wrote,ok = menu_case(mnt, confirm_yes=False, want_write=False)
+      check("5b_menu_pas_ecriture_sans_oui", ok,
+            "writer_spawn=%s b19=0x%02x result=%s (att: pas d'ecriture, b19=0x44)"%(
+              wrote, b19 or 0, res.group(1) if res else "aucun"))
+
+      # ---------- CASE 5a : menu -> APPLY -> OUI -> ecrit (headless) ----------
+      log,b19,res,wrote,ok = menu_case(mnt, confirm_yes=True, want_write=True)
+      check("5a_menu_apply_oui_ecrit", ok,
+            "result=%s writer_rc=%s b19=0x%02x (att: result=10, rc=0, b19=0xcc)"%(
+              res.group(1) if res else "?", res.group(2) if res else "?", b19 or 0))
+
       print("\n================= RESUME =================")
       npass=sum(1 for _,c,_ in RESULTS if c)
       for n,c,d in RESULTS: print("  %-28s %s"%(n,"PASS" if c else "FAIL"))
       print("  TOTAL: %d/%d PASS"%(npass,len(RESULTS)))
+      allpass = (npass==len(RESULTS))
   finally:
       vm.stop()
 
-  # ---------- CASE 4 & 5 : notes ----------
+  # ---------- CASE 4 : note ----------
   print("[NOTE] 4_edit_set_test            HOST-only (toolchain SH4 absent du banc) : src/edit_set_test.c, deja VERT chez le proprietaire du writer. Non rejoue ici (fixtures MFi host).")
-  print("[NOTE] 5_menu_molette             BLOQUE hors-bande : dxmenu (out/dxmenu, rebuild OK) s enregistre (lmgrRegisterDisplayable cid=300 OK) mais collect() ne trouve AUCUNE surface dessinable -> log 'no surface' -> sortie avant la state machine. Le HMI du banc possede display 0 ; le VFB du displayable fraichement enregistre n est pas compose sans le handshake compositeur in-band (meme mur que le rendu HMI hors-bande). La nav molette (cicvm.Knob rotate/push -> HmiMain, dxmenu lit via /proc/as) est prete ; il faut un lancement IN-BAND du menu (spawn par le HMI) ou liberer une surface.")
+  # exit 0 si tout PASS, 1 sinon : merge-gate appelable par un hook CI
+  sys.exit(0 if allpass else 1)
