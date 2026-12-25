@@ -125,6 +125,19 @@ int main(void)
         printf("ok   MFi prereq missing dir -> absent\n");
     else { failures++; printf("FAIL MFi prereq missing dir\n"); }
 
+    {
+        unsigned char sig[4] = { 0x00, 0x00, 0x03, 0xFC };
+        if (signature_policy_ok(sig, err, sizeof err))
+            printf("ok   signature policy BL_ID 000003FC known\n");
+        else { failures++; printf("FAIL signature policy known: %s\n", err); }
+    }
+    {
+        unsigned char sig[4] = { 0x00, 0x00, 0x00, 0x00 };
+        if (!signature_policy_ok(sig, err, sizeof err) && strstr(err, "KEY_ID_UNKNOWN"))
+            printf("ok   signature policy unknown -> %s\n", err);
+        else { failures++; printf("FAIL signature policy unknown\n"); }
+    }
+
     if (failures) { printf("%d failure(s)\n", failures); return 1; }
     printf("all edit-set validation checks passed\n");
     return 0;
