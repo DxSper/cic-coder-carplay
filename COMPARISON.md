@@ -47,6 +47,14 @@ A V2.0.0 stick run was captured on a different CIC HIGH unit (its `CODINGMENU/ru
   navigate on unmapped builds without a per-firmware table, then log the build and refuse
   coding until that build is verified.
 
+On an F10 (`Firmware M12162A`, `Software LxH_U_M11413A_CL280157_us_SW_M11232A|8.17.2`,
+`HU CicHighEceUsa`) the diag read DID answer (`22 3000` -> 120-byte coding), but the write
+path stayed closed: `2E 3000` -> NRC `0x33` (securityAccessDenied), `27 01` -> NRC `0x34`,
+and its own file route aborted at `FILEWRITE_ABORTED gate=sigdiag`. Same conclusion: on
+F-series the diag coding write is gated, and the EEPROM-file route this project uses is the
+one that applies. The F10's `FS0.IMG` (128 MiB) was captured in that dump and handed to the
+VM work so that build can be booted and verified on the bench.
+
 ## The honest bottom line
 
 If you want the widest car coverage and a turnkey tool, the closed tools do more. If you want
