@@ -1,14 +1,14 @@
 mount: /mnt/umass00100t6
-writer: # ls -l /tmp/rhw; echo _E''12_$?_
--rwxr-xr-x  2 root      0             44267 Nov 30  1979 /tmp/rhw
+writer: # ls -l /tmp/rhw; echo _E''14_$?_
+-rwxr-xr-x  2 root      0             44319 Nov 30  1979 /tmp/rhw
 [PASS] 1a_version_absente           rc=2 (att 2) etat_inchange=True
 [PASS] 1b_temoin_hors               rc=2 (att 2) b19=0x20 inchange=True
 [PASS] 1c_signature_corrompue       rc=2 (att 2) prefixe=ff000020 inchange=True
 [PASS] 1d_mfi_absent                rc=2 (att 2) inchange=True
-[PASS] 3_no_op_deja_code            rc=3 (att 3) inchange=True
+[PASS] 3_no_op_deja_code            rc=3 (att 3 DEJA_CODE coherent) inchange=True
 [PASS] positif_write_signed         rc=0 (att 0) b19=0xcc sigpref=00000020 miroir=HMI:True
 [PASS] 2_rollback_CIC_FAULT_AFTER   rc=4 (att 4 rollback interne) ; depart_restaure=True HMI=0x44 Sig_pref=00000020
-[PASS] 6_mix_hmi_target_sig_orig    rc=3 etat_inchange=True (comportement reel documente)
+[PASS] 6_mix_incoherent_refuse      rc=2 (att 2 reconstruction impossible) inchange=True
 
 ================= RESUME =================
   1a_version_absente           PASS
@@ -18,7 +18,7 @@ writer: # ls -l /tmp/rhw; echo _E''12_$?_
   3_no_op_deja_code            PASS
   positif_write_signed         PASS
   2_rollback_CIC_FAULT_AFTER   PASS
-  6_mix_hmi_target_sig_orig    PASS
+  6_mix_incoherent_refuse      PASS
   TOTAL: 8/8 PASS
 [NOTE] 4_edit_set_test            HOST-only (toolchain SH4 absent du banc) : src/edit_set_test.c, deja VERT chez le proprietaire du writer. Non rejoue ici (fixtures MFi host).
-[NOTE] 5_menu_molette             PENDING : requiert un dxmenu frais (APPLY->write-signed). Knob scripte dispo (libfault FAULT_KNOB=1). A cabler quand le binaire dxmenu est fourni/rebuild.
+[NOTE] 5_menu_molette             BLOQUE hors-bande : dxmenu (out/dxmenu, rebuild OK) s enregistre (lmgrRegisterDisplayable cid=300 OK) mais collect() ne trouve AUCUNE surface dessinable -> log 'no surface' -> sortie avant la state machine. Le HMI du banc possede display 0 ; le VFB du displayable fraichement enregistre n est pas compose sans le handshake compositeur in-band (meme mur que le rendu HMI hors-bande). La nav molette (cicvm.Knob rotate/push -> HmiMain, dxmenu lit via /proc/as) est prete ; il faut un lancement IN-BAND du menu (spawn par le HMI) ou liberer une surface.

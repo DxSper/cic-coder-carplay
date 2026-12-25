@@ -74,7 +74,6 @@ def build_stick(img):
             os.makedirs(ud/"key", exist_ok=True); (ud/"key/.keep").write_bytes(b"")
     subprocess.run([sys.executable,"-I",str(MKFAT),d,str(img)],check=True,stdout=subprocess.DEVNULL)
 
-vm=cicvm.VM("ci_gate")
 def g(c,t=60):
     try: return vm.sh(c,t)
     except Exception as ex: return ("ERR:%s"%ex,-1)
@@ -118,82 +117,86 @@ def run_writer(usb, mode, armed=True, preload=None, faultenv=""):
             except: rc=None
     return rc,o
 
-try:
-    vm.snap("read", fastmatrix.READY.as_posix()); vm.shell()
-    img=vm.dir/"ci.img"; build_stick(img)
-    mnt=vm.stick(img); print("mount:",mnt)
-    # deployer outils executables hors FAT (noexec)
-    gg("cp %s/CFW/remotehmi_writer /tmp/rhw; chmod 755 /tmp/rhw"%mnt)
-    gg("cp %s/CFW/e2pdump /tmp/e2pd; chmod 755 /tmp/e2pd"%mnt)
-    gg("cp %s/CFW/libfault.so /tmp/libfault.so"%mnt)
-    print("writer:", gg("ls -l /tmp/rhw").strip())
+if __name__=="__main__":
+  vm=cicvm.VM("ci_gate")
+  try:
+      vm.snap("read", fastmatrix.READY.as_posix()); vm.shell()
+      img=vm.dir/"ci.img"; build_stick(img)
+      mnt=vm.stick(img); print("mount:",mnt)
+      # deployer outils executables hors FAT (noexec)
+      gg("cp %s/CFW/remotehmi_writer /tmp/rhw; chmod 755 /tmp/rhw"%mnt)
+      gg("cp %s/CFW/e2pdump /tmp/e2pd; chmod 755 /tmp/e2pd"%mnt)
+      gg("cp %s/CFW/libfault.so /tmp/libfault.so"%mnt)
+      print("writer:", gg("ls -l /tmp/rhw").strip())
 
-    TGT_B19=0xcc
-    # ---------- CASE 1a : version absente ----------
-    u=new_usb(mnt,"1a"); stage(mnt, {"CAF_ID":"CAF_ID_OMIT"})
-    before=e2pdump(u); rc,log=run_writer(u,"write-signed")
-    after=e2pdump(u)
-    check("1a_version_absente", rc==2 and before==after,
-          "rc=%s (att 2) etat_inchange=%s"%(rc, before==after))
+      TGT_B19=0xcc
+      # ---------- CASE 1a : version absente ----------
+      u=new_usb(mnt,"1a"); stage(mnt, {"CAF_ID":"CAF_ID_OMIT"})
+      before=e2pdump(u); rc,log=run_writer(u,"write-signed")
+      after=e2pdump(u)
+      check("1a_version_absente", rc==2 and before==after,
+            "rc=%s (att 2) etat_inchange=%s"%(rc, before==after))
 
-    # ---------- CASE 1b : temoin hors valeurs ----------
-    u=new_usb(mnt,"1b"); stage(mnt, {"HMI":"HMI_B19"})
-    before=e2pdump(u); rc,log=run_writer(u,"write-signed"); after=e2pdump(u)
-    check("1b_temoin_hors", rc==2 and before==after,
-          "rc=%s (att 2) b19=0x%02x inchange=%s"%(rc, after.get("D0",b"\0"*20)[19], before==after))
+      # ---------- CASE 1b : temoin hors valeurs ----------
+      u=new_usb(mnt,"1b"); stage(mnt, {"HMI":"HMI_B19"})
+      before=e2pdump(u); rc,log=run_writer(u,"write-signed"); after=e2pdump(u)
+      check("1b_temoin_hors", rc==2 and before==after,
+            "rc=%s (att 2) b19=0x%02x inchange=%s"%(rc, after.get("D0",b"\0"*20)[19], before==after))
 
-    # ---------- CASE 1c : Signature corrompue ----------
-    u=new_usb(mnt,"1c"); stage(mnt, {"SIG":"SIG_BAD"})
-    before=e2pdump(u); rc,log=run_writer(u,"write-signed"); after=e2pdump(u)
-    check("1c_signature_corrompue", rc==2 and before==after,
-          "rc=%s (att 2) prefixe=%s inchange=%s"%(rc, after.get("D1",b"")[:4].hex(), before==after))
+      # ---------- CASE 1c : Signature corrompue ----------
+      u=new_usb(mnt,"1c"); stage(mnt, {"SIG":"SIG_BAD"})
+      before=e2pdump(u); rc,log=run_writer(u,"write-signed"); after=e2pdump(u)
+      check("1c_signature_corrompue", rc==2 and before==after,
+            "rc=%s (att 2) prefixe=%s inchange=%s"%(rc, after.get("D1",b"")[:4].hex(), before==after))
 
-    # ---------- CASE 1d : MFi absent ----------
-    u=new_usb(mnt,"1d",with_mfi=False); stage(mnt)
-    before=e2pdump(u); rc,log=run_writer(u,"write-signed"); after=e2pdump(u)
-    check("1d_mfi_absent", rc==2 and before==after,
-          "rc=%s (att 2) inchange=%s"%(rc, before==after))
+      # ---------- CASE 1d : MFi absent ----------
+      u=new_usb(mnt,"1d",with_mfi=False); stage(mnt)
+      before=e2pdump(u); rc,log=run_writer(u,"write-signed"); after=e2pdump(u)
+      check("1d_mfi_absent", rc==2 and before==after,
+            "rc=%s (att 2) inchange=%s"%(rc, before==after))
 
-    # ---------- CASE 3 : no-op deja code ----------
-    u=new_usb(mnt,"3"); stage(mnt, {"HMI":"HMI_TARGET","BHMI":"HMI_TARGET"})
-    before=e2pdump(u); rc,log=run_writer(u,"write-signed"); after=e2pdump(u)
-    check("3_no_op_deja_code", rc==3 and before==after,
-          "rc=%s (att 3) inchange=%s"%(rc, before==after))
+      # ---------- CASE 3 : no-op deja code (HMI target + Signature RE-SIGNEE coherente) ----------
+      # Reconstruction reussit (Signature == re-sign du 648 avec HMI target) PUIS DEJA_CODE -> rc=3.
+      u=new_usb(mnt,"3"); stage(mnt, {"HMI":"HMI_TARGET","BHMI":"HMI_TARGET","SIG":"SIG_MOD"})
+      before=e2pdump(u); rc,log=run_writer(u,"write-signed"); after=e2pdump(u)
+      check("3_no_op_deja_code", rc==3 and before==after,
+            "rc=%s (att 3 DEJA_CODE coherent) inchange=%s"%(rc, before==after))
 
-    # ---------- POSITIF : write-signed vert ----------
-    u=new_usb(mnt,"pos"); stage(mnt)
-    before=e2pdump(u); rc,log=run_writer(u,"write-signed"); after=e2pdump(u)
-    ok = (rc==0 and after.get("D0",b"\0"*20)[19]==TGT_B19 and after.get("D1",b"")[:4]==bytes.fromhex("00000020")
-          and after.get("D0")==after.get("D2") and before.get("D0")!=after.get("D0"))
-    check("positif_write_signed", ok,
-          "rc=%s (att 0) b19=0x%02x sigpref=%s miroir=HMI:%s"%(
-            rc, after.get("D0",b"\0"*20)[19], after.get("D1",b"")[:4].hex(), after.get("D0")==after.get("D2")))
+      # ---------- POSITIF : write-signed vert ----------
+      u=new_usb(mnt,"pos"); stage(mnt)
+      before=e2pdump(u); rc,log=run_writer(u,"write-signed"); after=e2pdump(u)
+      ok = (rc==0 and after.get("D0",b"\0"*20)[19]==TGT_B19 and after.get("D1",b"")[:4]==bytes.fromhex("00000020")
+            and after.get("D0")==after.get("D2") and before.get("D0")!=after.get("D0"))
+      check("positif_write_signed", ok,
+            "rc=%s (att 0) b19=0x%02x sigpref=%s miroir=HMI:%s"%(
+              rc, after.get("D0",b"\0"*20)[19], after.get("D1",b"")[:4].hex(), after.get("D0")==after.get("D2")))
 
-    # ---------- CASE 2 : rollback interne via le knob CIC_FAULT_AFTER=hmi (rc=4) ----------
-    # Le writer ecrit le HMI puis la faute fait ECHOUER l'ecriture de la Signature -> run_sequence
-    # fait le rollback -> rc=4, HMI/Signature/miroir reviennent a l'etat de depart, SANS revert externe.
-    u=new_usb(mnt,"2"); stage(mnt)
-    start=e2pdump(u)
-    rc,log=run_writer(u,"write-signed",faultenv="CIC_FAULT_AFTER=hmi")
-    end=e2pdump(u)
-    restored = (end.get("D0")==start.get("D0") and end.get("D1")==start.get("D1") and end.get("D2")==start.get("D2"))
-    check("2_rollback_CIC_FAULT_AFTER", rc==4 and restored,
-          "rc=%s (att 4 rollback interne) ; depart_restaure=%s HMI=0x%02x Sig_pref=%s"%(
-            rc, restored, end.get("D0",b"\0"*20)[19], end.get("D1",b"")[:4].hex()))
-    # ---------- CASE 6 : etat incoherent/mix ----------
-    u=new_usb(mnt,"6"); stage(mnt, {"HMI":"HMI_TARGET"})   # HMI target + Signature ORIGINE (mix)
-    before=e2pdump(u); rc,log=run_writer(u,"write-signed"); after=e2pdump(u)
-    # le verdict voit HMI==target -> DEJA_CODE (rc=3) et n'ecrit rien ; on documente le comportement reel
-    check("6_mix_hmi_target_sig_orig", before==after,
-          "rc=%s etat_inchange=%s (comportement reel documente)"%(rc, before==after))
+      # ---------- CASE 2 : rollback interne via le knob CIC_FAULT_AFTER=hmi (rc=4) ----------
+      # Le writer ecrit le HMI puis la faute fait ECHOUER l'ecriture de la Signature -> run_sequence
+      # fait le rollback -> rc=4, HMI/Signature/miroir reviennent a l'etat de depart, SANS revert externe.
+      u=new_usb(mnt,"2"); stage(mnt)
+      start=e2pdump(u)
+      rc,log=run_writer(u,"write-signed",faultenv="CIC_FAULT_AFTER=hmi")
+      end=e2pdump(u)
+      restored = (end.get("D0")==start.get("D0") and end.get("D1")==start.get("D1") and end.get("D2")==start.get("D2"))
+      check("2_rollback_CIC_FAULT_AFTER", rc==4 and restored,
+            "rc=%s (att 4 rollback interne) ; depart_restaure=%s HMI=0x%02x Sig_pref=%s"%(
+              rc, restored, end.get("D0",b"\0"*20)[19], end.get("D1",b"")[:4].hex()))
+      # ---------- CASE 6 : etat incoherent / mix (HMI target + Signature ORIGINE) ----------
+      # La reconstruction tourne AVANT DEJA_CODE (fix d2d4605) : re-sign(648 avec HMI target) != Signature
+      # origine -> reconstruction impossible -> refuse rc=2, 0 octet.
+      u=new_usb(mnt,"6"); stage(mnt, {"HMI":"HMI_TARGET"})   # Signature = realsig (origine), incoherente
+      before=e2pdump(u); rc,log=run_writer(u,"write-signed"); after=e2pdump(u)
+      check("6_mix_incoherent_refuse", rc==2 and before==after,
+            "rc=%s (att 2 reconstruction impossible) inchange=%s"%(rc, before==after))
 
-    print("\n================= RESUME =================")
-    npass=sum(1 for _,c,_ in RESULTS if c)
-    for n,c,d in RESULTS: print("  %-28s %s"%(n,"PASS" if c else "FAIL"))
-    print("  TOTAL: %d/%d PASS"%(npass,len(RESULTS)))
-finally:
-    vm.stop()
+      print("\n================= RESUME =================")
+      npass=sum(1 for _,c,_ in RESULTS if c)
+      for n,c,d in RESULTS: print("  %-28s %s"%(n,"PASS" if c else "FAIL"))
+      print("  TOTAL: %d/%d PASS"%(npass,len(RESULTS)))
+  finally:
+      vm.stop()
 
-# ---------- CASE 4 & 5 : notes ----------
-print("[NOTE] 4_edit_set_test            HOST-only (toolchain SH4 absent du banc) : src/edit_set_test.c, deja VERT chez le proprietaire du writer. Non rejoue ici (fixtures MFi host).")
-print("[NOTE] 5_menu_molette             PENDING : requiert un dxmenu frais (APPLY->write-signed). Knob scripte dispo (libfault FAULT_KNOB=1). A cabler quand le binaire dxmenu est fourni/rebuild.")
+  # ---------- CASE 4 & 5 : notes ----------
+  print("[NOTE] 4_edit_set_test            HOST-only (toolchain SH4 absent du banc) : src/edit_set_test.c, deja VERT chez le proprietaire du writer. Non rejoue ici (fixtures MFi host).")
+  print("[NOTE] 5_menu_molette             BLOQUE hors-bande : dxmenu (out/dxmenu, rebuild OK) s enregistre (lmgrRegisterDisplayable cid=300 OK) mais collect() ne trouve AUCUNE surface dessinable -> log 'no surface' -> sortie avant la state machine. Le HMI du banc possede display 0 ; le VFB du displayable fraichement enregistre n est pas compose sans le handshake compositeur in-band (meme mur que le rendu HMI hors-bande). La nav molette (cicvm.Knob rotate/push -> HmiMain, dxmenu lit via /proc/as) est prete ; il faut un lancement IN-BAND du menu (spawn par le HMI) ou liberer une surface.")

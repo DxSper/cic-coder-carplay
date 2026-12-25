@@ -1,0 +1,10 @@
+===== CASE 5 (menu iDrive headless) =====
+  [PASS] 5-NON (pas d'ecriture sans OUI)    writer_spawn=False b19=0x44 result=0
+  [PASS] 5-OUI (nav->APPLY->OUI->ecrit)     result=10 writer_rc=0 b19=0xcc
+===== 8/8 equivalent : CASE 5 PASS =====
+
+Notes:
+- dxmenu DXMENU_HEADLESS=1 (no surface), driven via iDrive knob over UDP.
+- push central = cicvm code 8 (0x1E,0,1 "press"); code 11 (0x1D,8,0) = "left" (nav), PAS le push.
+- 5-NON: APPLY puis push sans tourner -> S_CONFIRM defaut yes=0 -> annule -> aucune ecriture, EEPROM HMI reste b19=0x44.
+- 5-OUI: APPLY -> tourner(1) OUI -> push -> remotehmi_writer write-signed rc=0 -> HMI code (b19=0xcc), Signature re-signee prefix 00000020.
