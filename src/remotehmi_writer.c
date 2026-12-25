@@ -64,6 +64,7 @@
 #include <sys/stat.h>
 #include <sys/types.h>
 #include "catalog.h"
+#include "verdict.h"
 
 #define HMI_LEN 120
 #define SIG_LEN 132
@@ -535,16 +536,25 @@ int main(int argc, char **argv)
     blk[0].present = blk[1].present = 1;
     blk[2].present = have_mirror;
 
-    /* ---- write-hmi (branch A, P1): computed target, HMI + mirror only, Signature intact ---- */
+    /* ---- write-hmi (branch A, P1): computed target, HMI + mirror only, Signature
+     * intact. The write is VERDICT-GATED: verdict_gate must return COMPATIBLE
+     * (catalog + witnesses + signature policy + MFi) before any byte is written. */
     if (is_write_hmi) {
         const char *build = getenv("CIC_HMIMAIN_BUILD");
-        const struct catalog_entry *ce = build && build[0] ? catalog_find(build) : 0;
         unsigned char decl_target[HMI_LEN];
-        char verr[160];
-        if (!ce) { lg("ABORT: build %s absent du catalogue. Aucune ecriture.", build ? build : "(null)"); return finish(RC_MISMATCH); }
-        if (edit_set_validate(ce, verr, sizeof verr)) { lg("ABORT: edit-set invalide (%s). Aucune ecriture.", verr); return finish(RC_ERR); }
-        edit_set_apply(ce, cur_hmi, decl_target);
-        if (memcmp(cur_hmi, decl_target, HMI_LEN) == 0) { lg("4. DEJA CODE : aucune ecriture."); return finish(RC_DRYRUN); }
+        char vreason[160];
+        enum verdict v;
+        lg("4. verdict (lecture seule) ...");
+        v = verdict_gate(build, cur_hmi, cur_sig, g_usb, decl_target, vreason, sizeof vreason);
+        lg("   verdict : %s", vreason);
+        if (v == VERDICT_INCOMPATIBLE) {
+            lg("ABORT: verdict NON VERT (%s). Aucune ecriture.", vreason);
+            return finish(RC_MISMATCH);
+        }
+        if (v == VERDICT_DEJA_CODE) {
+            lg("4. DEJA CODE : saut a l'installation. Aucune ecriture.");
+            return finish(RC_DRYRUN);
+        }
         if (!is_armed) { lg("4. DRY-RUN (non arme) : ecrirait le HMI calcule, Signature INTACTE. Aucune ecriture. (--arm pour executer)"); return finish(RC_DRYRUN); }
         snprintf(p, sizeof p, "%s/BACKUP/last_write", g_usb);
         mkdir(p, 0755);
