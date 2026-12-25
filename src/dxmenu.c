@@ -351,6 +351,7 @@ static int run_writer(int revert){
         L("run_writer: copy to %s incomplete (%ld bytes), nothing run\n",dst,tot); unlink(dst); return -1; }
     chmod(dst,0755);
     signal(SIGCHLD,SIG_DFL);   /* if inherited as ignored, waitpid() would lose the exit code */
+    if (g_hmiver[0]) setenv("CIC_HMIMAIN_BUILD", g_hmiver, 1);
     /* spawn, not fork: QNX 6.3 cannot fork a process that has threads */
     { char *aw[]={"remotehmi_writer","write",0}, *ar[]={"remotehmi_writer","revert","--arm",0};
       int p=spawnv(P_NOWAIT,dst,revert?ar:aw);
