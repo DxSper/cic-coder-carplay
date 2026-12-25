@@ -650,8 +650,9 @@ int main(int argc, char **argv)
         v = verdict_gate(key, cur_hmi, cur_sig, g_usb, decl_target, vreason, sizeof vreason);
         lg("4. verdict : %s", vreason);
         if (v == VERDICT_INCOMPATIBLE) { lg("ABORT: verdict NON VERT (%s). Aucune ecriture.", vreason); return finish(RC_MISMATCH); }
-        if (v == VERDICT_DEJA_CODE) { lg("4. DEJA CODE : saut a l'installation. Aucune ecriture."); return finish(RC_DRYRUN); }
 
+        /* Reconstruction BEFORE the DEJA_CODE short-circuit: a coded HMI with a stale
+         * Signature must be refused, not treated as already coded. */
         memset(ncd_blk, 0, sizeof ncd_blk);
         for (i = 0; i < 5; i++) {
             if (read_n(NCD_BLK_PATH[i], ncd_blk[i], NCD_BLK_LEN[i])) {
@@ -665,10 +666,12 @@ int main(int argc, char **argv)
             return finish(RC_ERR);
         }
         if (ncd_reconstruct(cur_hmi, ncd_blk, hdr8, cur_sig, ncd648)) {
-            lg("ABORT: reconstruction des 648 octets impossible (cle differente ou coding modifie). Aucune ecriture.");
+            lg("ABORT: reconstruction impossible (cle differente ou Signature incoherente avec le coding). Aucune ecriture.");
             return finish(RC_MISMATCH);
         }
-        lg("4. 648 octets signes reconstruits (ordre prouve par la Signature).");
+        lg("4. 648 octets signes reconstruits (ordre + Signature coherents).");
+
+        if (v == VERDICT_DEJA_CODE) { lg("4. DEJA CODE (Signature coherente) : saut a l'installation. Aucune ecriture."); return finish(RC_DRYRUN); }
 
         ce = catalog_find(key);
         ncd_apply_and_sign(ncd648, ce, mod648, modsig);
