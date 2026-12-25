@@ -111,6 +111,7 @@ static char g_hmiver[48];                  /* build string found in HmiMain, for
 static volatile int g_unsupported;         /* 1 = HmiMain found but its build is not supported */
 static unsigned char g_hmi[HMI_SIZE];      /* full HMI block, read-only */
 static unsigned char g_sig[132];           /* Signature header block, read-only */
+static unsigned char g_cafid[8];           /* CAF_ID header block, read-only */
 static int g_verdict = -1;                 /* enum verdict, -1 = not computed yet */
 static char g_vreason[160];                /* verdict reason, shown on the menu */
 
@@ -335,6 +336,9 @@ static void read_coding(int *st){
     memset(g_sig,0,sizeof g_sig);
     f=fopen("/dev/eeprom/Coding/Signature","rb");
     if(f){ fread(g_sig,1,sizeof g_sig,f); fclose(f); }
+    memset(g_cafid,0,sizeof g_cafid);
+    f=fopen("/dev/eeprom/Coding/Cod_Master/CAF_ID","rb");
+    if(f){ fread(g_cafid,1,sizeof g_cafid,f); fclose(f); }
     for(int i=0;i<NOPT;i++){ int s=0; unsigned char m=FEAT[i].mask; while(m&&!((m>>s)&1))s++;
         st[i]=((d[FEAT[i].byte]&FEAT[i].mask)>>s)==1; }
 }
@@ -443,12 +447,15 @@ int main(int argc,char**argv){
         if((st==S_MENU||st==S_CONFIRM) && now()-t_act>=timeout_s){
             L("inactivity timeout\n"); strcpy(done_big,"TIMEOUT"); strcpy(done_sub,"NOTHING WRITTEN - REMOVE USB"); st=S_DONE; t_done=now(); dirty=1; }
 
-        /* verdict: computed once the build is known, read-only, before any write */
-        if(g_hmiver[0] && g_verdict==-1){
+        /* verdict: computed once the CAFD version (CAF_ID) or the build is known */
+        if(g_verdict==-1 && (g_cafid[4]==0xF9 || g_hmiver[0])){
             unsigned char vtarget[HMI_SIZE];
             const char *vusb=getenv("CIC_USB_DIR"); if(!vusb||!vusb[0]) vusb="/fs/usb0";
-            g_verdict=verdict_gate(g_hmiver,g_hmi,g_sig,vusb,vtarget,g_vreason,sizeof g_vreason);
-            L("verdict=%d %s\n",g_verdict,g_vreason);
+            char vkey[16];
+            if(g_cafid[4]==0xF9) cafd_version(g_cafid, vkey, sizeof vkey);
+            else snprintf(vkey, sizeof vkey, "%s", g_hmiver);
+            g_verdict=verdict_gate(vkey,g_hmi,g_sig,vusb,vtarget,g_vreason,sizeof g_vreason);
+            L("verdict=%d %s (key=%s)\n",g_verdict,g_vreason,vkey);
         }
 
         if(more) continue;

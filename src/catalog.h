@@ -47,10 +47,87 @@ static const struct witness_entry WITNESSES_1123S[] = {
     { "SVS",              3, 0x40, 2, { 0x00, 0x40 } },
 };
 
+/* 74 CAFD_000000F9 versions (PSdzData, all sharing the validated 6-edit layout),
+ * keyed by the CAFD version read from the CAF_ID header. Status "theorique":
+ * layout verified per version against the OpenCAFDMap dictionary, no bench/car write. */
 static const struct catalog_entry CATALOG[] = {
     { "B1107-501-1123S", "M15361A/M11232A", "voiture", EDITS_1123S,
       (int)(sizeof EDITS_1123S / sizeof EDITS_1123S[0]),
       WITNESSES_1123S, (int)(sizeof WITNESSES_1123S / sizeof WITNESSES_1123S[0]) },
+    { "006_003_006", "", "theorique", EDITS_1123S, (int)(sizeof EDITS_1123S / sizeof EDITS_1123S[0]), WITNESSES_1123S, (int)(sizeof WITNESSES_1123S / sizeof WITNESSES_1123S[0]) },
+    { "006_003_008", "", "theorique", EDITS_1123S, (int)(sizeof EDITS_1123S / sizeof EDITS_1123S[0]), WITNESSES_1123S, (int)(sizeof WITNESSES_1123S / sizeof WITNESSES_1123S[0]) },
+    { "006_003_010", "", "theorique", EDITS_1123S, (int)(sizeof EDITS_1123S / sizeof EDITS_1123S[0]), WITNESSES_1123S, (int)(sizeof WITNESSES_1123S / sizeof WITNESSES_1123S[0]) },
+    { "006_003_012", "", "theorique", EDITS_1123S, (int)(sizeof EDITS_1123S / sizeof EDITS_1123S[0]), WITNESSES_1123S, (int)(sizeof WITNESSES_1123S / sizeof WITNESSES_1123S[0]) },
+    { "006_003_013", "", "theorique", EDITS_1123S, (int)(sizeof EDITS_1123S / sizeof EDITS_1123S[0]), WITNESSES_1123S, (int)(sizeof WITNESSES_1123S / sizeof WITNESSES_1123S[0]) },
+    { "006_003_014", "", "theorique", EDITS_1123S, (int)(sizeof EDITS_1123S / sizeof EDITS_1123S[0]), WITNESSES_1123S, (int)(sizeof WITNESSES_1123S / sizeof WITNESSES_1123S[0]) },
+    { "006_003_015", "", "theorique", EDITS_1123S, (int)(sizeof EDITS_1123S / sizeof EDITS_1123S[0]), WITNESSES_1123S, (int)(sizeof WITNESSES_1123S / sizeof WITNESSES_1123S[0]) },
+    { "006_003_115", "", "theorique", EDITS_1123S, (int)(sizeof EDITS_1123S / sizeof EDITS_1123S[0]), WITNESSES_1123S, (int)(sizeof WITNESSES_1123S / sizeof WITNESSES_1123S[0]) },
+    { "006_006_005", "", "theorique", EDITS_1123S, (int)(sizeof EDITS_1123S / sizeof EDITS_1123S[0]), WITNESSES_1123S, (int)(sizeof WITNESSES_1123S / sizeof WITNESSES_1123S[0]) },
+    { "006_006_006", "", "theorique", EDITS_1123S, (int)(sizeof EDITS_1123S / sizeof EDITS_1123S[0]), WITNESSES_1123S, (int)(sizeof WITNESSES_1123S / sizeof WITNESSES_1123S[0]) },
+    { "006_006_010", "", "theorique", EDITS_1123S, (int)(sizeof EDITS_1123S / sizeof EDITS_1123S[0]), WITNESSES_1123S, (int)(sizeof WITNESSES_1123S / sizeof WITNESSES_1123S[0]) },
+    { "006_006_013", "", "theorique", EDITS_1123S, (int)(sizeof EDITS_1123S / sizeof EDITS_1123S[0]), WITNESSES_1123S, (int)(sizeof WITNESSES_1123S / sizeof WITNESSES_1123S[0]) },
+    { "006_006_105", "", "theorique", EDITS_1123S, (int)(sizeof EDITS_1123S / sizeof EDITS_1123S[0]), WITNESSES_1123S, (int)(sizeof WITNESSES_1123S / sizeof WITNESSES_1123S[0]) },
+    { "006_007_003", "", "theorique", EDITS_1123S, (int)(sizeof EDITS_1123S / sizeof EDITS_1123S[0]), WITNESSES_1123S, (int)(sizeof WITNESSES_1123S / sizeof WITNESSES_1123S[0]) },
+    { "006_007_005", "", "theorique", EDITS_1123S, (int)(sizeof EDITS_1123S / sizeof EDITS_1123S[0]), WITNESSES_1123S, (int)(sizeof WITNESSES_1123S / sizeof WITNESSES_1123S[0]) },
+    { "006_008_005", "", "theorique", EDITS_1123S, (int)(sizeof EDITS_1123S / sizeof EDITS_1123S[0]), WITNESSES_1123S, (int)(sizeof WITNESSES_1123S / sizeof WITNESSES_1123S[0]) },
+    { "006_008_010", "", "theorique", EDITS_1123S, (int)(sizeof EDITS_1123S / sizeof EDITS_1123S[0]), WITNESSES_1123S, (int)(sizeof WITNESSES_1123S / sizeof WITNESSES_1123S[0]) },
+    { "006_008_105", "", "theorique", EDITS_1123S, (int)(sizeof EDITS_1123S / sizeof EDITS_1123S[0]), WITNESSES_1123S, (int)(sizeof WITNESSES_1123S / sizeof WITNESSES_1123S[0]) },
+    { "006_008_107", "", "theorique", EDITS_1123S, (int)(sizeof EDITS_1123S / sizeof EDITS_1123S[0]), WITNESSES_1123S, (int)(sizeof WITNESSES_1123S / sizeof WITNESSES_1123S[0]) },
+    { "006_008_155", "", "theorique", EDITS_1123S, (int)(sizeof EDITS_1123S / sizeof EDITS_1123S[0]), WITNESSES_1123S, (int)(sizeof WITNESSES_1123S / sizeof WITNESSES_1123S[0]) },
+    { "006_008_205", "", "theorique", EDITS_1123S, (int)(sizeof EDITS_1123S / sizeof EDITS_1123S[0]), WITNESSES_1123S, (int)(sizeof WITNESSES_1123S / sizeof WITNESSES_1123S[0]) },
+    { "006_008_207", "", "theorique", EDITS_1123S, (int)(sizeof EDITS_1123S / sizeof EDITS_1123S[0]), WITNESSES_1123S, (int)(sizeof WITNESSES_1123S / sizeof WITNESSES_1123S[0]) },
+    { "006_008_218", "", "theorique", EDITS_1123S, (int)(sizeof EDITS_1123S / sizeof EDITS_1123S[0]), WITNESSES_1123S, (int)(sizeof WITNESSES_1123S / sizeof WITNESSES_1123S[0]) },
+    { "006_009_004", "", "theorique", EDITS_1123S, (int)(sizeof EDITS_1123S / sizeof EDITS_1123S[0]), WITNESSES_1123S, (int)(sizeof WITNESSES_1123S / sizeof WITNESSES_1123S[0]) },
+    { "006_009_007", "", "theorique", EDITS_1123S, (int)(sizeof EDITS_1123S / sizeof EDITS_1123S[0]), WITNESSES_1123S, (int)(sizeof WITNESSES_1123S / sizeof WITNESSES_1123S[0]) },
+    { "006_009_009", "", "theorique", EDITS_1123S, (int)(sizeof EDITS_1123S / sizeof EDITS_1123S[0]), WITNESSES_1123S, (int)(sizeof WITNESSES_1123S / sizeof WITNESSES_1123S[0]) },
+    { "006_009_011", "", "theorique", EDITS_1123S, (int)(sizeof EDITS_1123S / sizeof EDITS_1123S[0]), WITNESSES_1123S, (int)(sizeof WITNESSES_1123S / sizeof WITNESSES_1123S[0]) },
+    { "007_001_005", "", "theorique", EDITS_1123S, (int)(sizeof EDITS_1123S / sizeof EDITS_1123S[0]), WITNESSES_1123S, (int)(sizeof WITNESSES_1123S / sizeof WITNESSES_1123S[0]) },
+    { "007_001_008", "", "theorique", EDITS_1123S, (int)(sizeof EDITS_1123S / sizeof EDITS_1123S[0]), WITNESSES_1123S, (int)(sizeof WITNESSES_1123S / sizeof WITNESSES_1123S[0]) },
+    { "007_001_009", "", "theorique", EDITS_1123S, (int)(sizeof EDITS_1123S / sizeof EDITS_1123S[0]), WITNESSES_1123S, (int)(sizeof WITNESSES_1123S / sizeof WITNESSES_1123S[0]) },
+    { "007_001_010", "", "theorique", EDITS_1123S, (int)(sizeof EDITS_1123S / sizeof EDITS_1123S[0]), WITNESSES_1123S, (int)(sizeof WITNESSES_1123S / sizeof WITNESSES_1123S[0]) },
+    { "007_001_013", "", "theorique", EDITS_1123S, (int)(sizeof EDITS_1123S / sizeof EDITS_1123S[0]), WITNESSES_1123S, (int)(sizeof WITNESSES_1123S / sizeof WITNESSES_1123S[0]) },
+    { "007_001_015", "", "theorique", EDITS_1123S, (int)(sizeof EDITS_1123S / sizeof EDITS_1123S[0]), WITNESSES_1123S, (int)(sizeof WITNESSES_1123S / sizeof WITNESSES_1123S[0]) },
+    { "007_001_105", "", "theorique", EDITS_1123S, (int)(sizeof EDITS_1123S / sizeof EDITS_1123S[0]), WITNESSES_1123S, (int)(sizeof WITNESSES_1123S / sizeof WITNESSES_1123S[0]) },
+    { "007_001_115", "", "theorique", EDITS_1123S, (int)(sizeof EDITS_1123S / sizeof EDITS_1123S[0]), WITNESSES_1123S, (int)(sizeof WITNESSES_1123S / sizeof WITNESSES_1123S[0]) },
+    { "007_002_006", "", "theorique", EDITS_1123S, (int)(sizeof EDITS_1123S / sizeof EDITS_1123S[0]), WITNESSES_1123S, (int)(sizeof WITNESSES_1123S / sizeof WITNESSES_1123S[0]) },
+    { "007_002_007", "", "theorique", EDITS_1123S, (int)(sizeof EDITS_1123S / sizeof EDITS_1123S[0]), WITNESSES_1123S, (int)(sizeof WITNESSES_1123S / sizeof WITNESSES_1123S[0]) },
+    { "007_003_002", "", "theorique", EDITS_1123S, (int)(sizeof EDITS_1123S / sizeof EDITS_1123S[0]), WITNESSES_1123S, (int)(sizeof WITNESSES_1123S / sizeof WITNESSES_1123S[0]) },
+    { "007_003_005", "", "theorique", EDITS_1123S, (int)(sizeof EDITS_1123S / sizeof EDITS_1123S[0]), WITNESSES_1123S, (int)(sizeof WITNESSES_1123S / sizeof WITNESSES_1123S[0]) },
+    { "007_003_007", "", "theorique", EDITS_1123S, (int)(sizeof EDITS_1123S / sizeof EDITS_1123S[0]), WITNESSES_1123S, (int)(sizeof WITNESSES_1123S / sizeof WITNESSES_1123S[0]) },
+    { "007_003_011", "", "theorique", EDITS_1123S, (int)(sizeof EDITS_1123S / sizeof EDITS_1123S[0]), WITNESSES_1123S, (int)(sizeof WITNESSES_1123S / sizeof WITNESSES_1123S[0]) },
+    { "007_003_013", "", "theorique", EDITS_1123S, (int)(sizeof EDITS_1123S / sizeof EDITS_1123S[0]), WITNESSES_1123S, (int)(sizeof WITNESSES_1123S / sizeof WITNESSES_1123S[0]) },
+    { "007_003_016", "", "theorique", EDITS_1123S, (int)(sizeof EDITS_1123S / sizeof EDITS_1123S[0]), WITNESSES_1123S, (int)(sizeof WITNESSES_1123S / sizeof WITNESSES_1123S[0]) },
+    { "007_003_017", "", "theorique", EDITS_1123S, (int)(sizeof EDITS_1123S / sizeof EDITS_1123S[0]), WITNESSES_1123S, (int)(sizeof WITNESSES_1123S / sizeof WITNESSES_1123S[0]) },
+    { "007_003_020", "", "theorique", EDITS_1123S, (int)(sizeof EDITS_1123S / sizeof EDITS_1123S[0]), WITNESSES_1123S, (int)(sizeof WITNESSES_1123S / sizeof WITNESSES_1123S[0]) },
+    { "007_003_022", "", "theorique", EDITS_1123S, (int)(sizeof EDITS_1123S / sizeof EDITS_1123S[0]), WITNESSES_1123S, (int)(sizeof WITNESSES_1123S / sizeof WITNESSES_1123S[0]) },
+    { "007_003_023", "", "theorique", EDITS_1123S, (int)(sizeof EDITS_1123S / sizeof EDITS_1123S[0]), WITNESSES_1123S, (int)(sizeof WITNESSES_1123S / sizeof WITNESSES_1123S[0]) },
+    { "007_003_024", "", "theorique", EDITS_1123S, (int)(sizeof EDITS_1123S / sizeof EDITS_1123S[0]), WITNESSES_1123S, (int)(sizeof WITNESSES_1123S / sizeof WITNESSES_1123S[0]) },
+    { "007_003_031", "", "theorique", EDITS_1123S, (int)(sizeof EDITS_1123S / sizeof EDITS_1123S[0]), WITNESSES_1123S, (int)(sizeof WITNESSES_1123S / sizeof WITNESSES_1123S[0]) },
+    { "007_003_034", "", "theorique", EDITS_1123S, (int)(sizeof EDITS_1123S / sizeof EDITS_1123S[0]), WITNESSES_1123S, (int)(sizeof WITNESSES_1123S / sizeof WITNESSES_1123S[0]) },
+    { "007_003_067", "", "theorique", EDITS_1123S, (int)(sizeof EDITS_1123S / sizeof EDITS_1123S[0]), WITNESSES_1123S, (int)(sizeof WITNESSES_1123S / sizeof WITNESSES_1123S[0]) },
+    { "007_003_111", "", "theorique", EDITS_1123S, (int)(sizeof EDITS_1123S / sizeof EDITS_1123S[0]), WITNESSES_1123S, (int)(sizeof WITNESSES_1123S / sizeof WITNESSES_1123S[0]) },
+    { "007_003_114", "", "theorique", EDITS_1123S, (int)(sizeof EDITS_1123S / sizeof EDITS_1123S[0]), WITNESSES_1123S, (int)(sizeof WITNESSES_1123S / sizeof WITNESSES_1123S[0]) },
+    { "007_003_116", "", "theorique", EDITS_1123S, (int)(sizeof EDITS_1123S / sizeof EDITS_1123S[0]), WITNESSES_1123S, (int)(sizeof WITNESSES_1123S / sizeof WITNESSES_1123S[0]) },
+    { "007_003_117", "", "theorique", EDITS_1123S, (int)(sizeof EDITS_1123S / sizeof EDITS_1123S[0]), WITNESSES_1123S, (int)(sizeof WITNESSES_1123S / sizeof WITNESSES_1123S[0]) },
+    { "007_003_167", "", "theorique", EDITS_1123S, (int)(sizeof EDITS_1123S / sizeof EDITS_1123S[0]), WITNESSES_1123S, (int)(sizeof WITNESSES_1123S / sizeof WITNESSES_1123S[0]) },
+    { "007_006_006", "", "theorique", EDITS_1123S, (int)(sizeof EDITS_1123S / sizeof EDITS_1123S[0]), WITNESSES_1123S, (int)(sizeof WITNESSES_1123S / sizeof WITNESSES_1123S[0]) },
+    { "007_006_008", "", "theorique", EDITS_1123S, (int)(sizeof EDITS_1123S / sizeof EDITS_1123S[0]), WITNESSES_1123S, (int)(sizeof WITNESSES_1123S / sizeof WITNESSES_1123S[0]) },
+    { "007_006_010", "", "theorique", EDITS_1123S, (int)(sizeof EDITS_1123S / sizeof EDITS_1123S[0]), WITNESSES_1123S, (int)(sizeof WITNESSES_1123S / sizeof WITNESSES_1123S[0]) },
+    { "007_006_059", "", "theorique", EDITS_1123S, (int)(sizeof EDITS_1123S / sizeof EDITS_1123S[0]), WITNESSES_1123S, (int)(sizeof WITNESSES_1123S / sizeof WITNESSES_1123S[0]) },
+    { "007_006_119", "", "theorique", EDITS_1123S, (int)(sizeof EDITS_1123S / sizeof EDITS_1123S[0]), WITNESSES_1123S, (int)(sizeof WITNESSES_1123S / sizeof WITNESSES_1123S[0]) },
+    { "007_007_001", "", "theorique", EDITS_1123S, (int)(sizeof EDITS_1123S / sizeof EDITS_1123S[0]), WITNESSES_1123S, (int)(sizeof WITNESSES_1123S / sizeof WITNESSES_1123S[0]) },
+    { "007_007_007", "", "theorique", EDITS_1123S, (int)(sizeof EDITS_1123S / sizeof EDITS_1123S[0]), WITNESSES_1123S, (int)(sizeof WITNESSES_1123S / sizeof WITNESSES_1123S[0]) },
+    { "007_008_006", "", "theorique", EDITS_1123S, (int)(sizeof EDITS_1123S / sizeof EDITS_1123S[0]), WITNESSES_1123S, (int)(sizeof WITNESSES_1123S / sizeof WITNESSES_1123S[0]) },
+    { "007_008_007", "", "theorique", EDITS_1123S, (int)(sizeof EDITS_1123S / sizeof EDITS_1123S[0]), WITNESSES_1123S, (int)(sizeof WITNESSES_1123S / sizeof WITNESSES_1123S[0]) },
+    { "007_008_009", "", "theorique", EDITS_1123S, (int)(sizeof EDITS_1123S / sizeof EDITS_1123S[0]), WITNESSES_1123S, (int)(sizeof WITNESSES_1123S / sizeof WITNESSES_1123S[0]) },
+    { "007_008_010", "", "theorique", EDITS_1123S, (int)(sizeof EDITS_1123S / sizeof EDITS_1123S[0]), WITNESSES_1123S, (int)(sizeof WITNESSES_1123S / sizeof WITNESSES_1123S[0]) },
+    { "007_008_067", "", "theorique", EDITS_1123S, (int)(sizeof EDITS_1123S / sizeof EDITS_1123S[0]), WITNESSES_1123S, (int)(sizeof WITNESSES_1123S / sizeof WITNESSES_1123S[0]) },
+    { "007_008_106", "", "theorique", EDITS_1123S, (int)(sizeof EDITS_1123S / sizeof EDITS_1123S[0]), WITNESSES_1123S, (int)(sizeof WITNESSES_1123S / sizeof WITNESSES_1123S[0]) },
+    { "007_009_004", "", "theorique", EDITS_1123S, (int)(sizeof EDITS_1123S / sizeof EDITS_1123S[0]), WITNESSES_1123S, (int)(sizeof WITNESSES_1123S / sizeof WITNESSES_1123S[0]) },
+    { "007_009_005", "", "theorique", EDITS_1123S, (int)(sizeof EDITS_1123S / sizeof EDITS_1123S[0]), WITNESSES_1123S, (int)(sizeof WITNESSES_1123S / sizeof WITNESSES_1123S[0]) },
+    { "007_009_006", "", "theorique", EDITS_1123S, (int)(sizeof EDITS_1123S / sizeof EDITS_1123S[0]), WITNESSES_1123S, (int)(sizeof WITNESSES_1123S / sizeof WITNESSES_1123S[0]) },
+    { "007_009_007", "", "theorique", EDITS_1123S, (int)(sizeof EDITS_1123S / sizeof EDITS_1123S[0]), WITNESSES_1123S, (int)(sizeof WITNESSES_1123S / sizeof WITNESSES_1123S[0]) },
+    { "007_056_119", "", "theorique", EDITS_1123S, (int)(sizeof EDITS_1123S / sizeof EDITS_1123S[0]), WITNESSES_1123S, (int)(sizeof WITNESSES_1123S / sizeof WITNESSES_1123S[0]) },
 };
 #define N_CATALOG ((int)(sizeof CATALOG / sizeof CATALOG[0]))
 
@@ -61,5 +138,12 @@ static inline const struct catalog_entry *catalog_find(const char *build)
     for (i = 0; i < N_CATALOG; i++)
         if (strcmp(CATALOG[i].build, build) == 0) return &CATALOG[i];
     return 0;
+}
+
+/* CAFD version key: the 8-byte CAF_ID header (05 00 00 00 F9 MM mm pp) encodes the
+ * CAFD version as bytes 5,6,7 -> "MMM_mmm_ppp", e.g. 07 06 3B -> "007_006_059". */
+static inline void cafd_version(const unsigned char *cafid8, char *out, int out_len)
+{
+    snprintf(out, out_len, "%03d_%03d_%03d", cafid8[5], cafid8[6], cafid8[7]);
 }
 #endif

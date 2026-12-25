@@ -478,6 +478,8 @@ int main(int argc, char **argv)
     char p[400], bdir[320], logpath[320];
     const char *usb, *mode = "plan";
     int i, rc, nmode = 0, is_armed = 0, is_write, is_write_hmi, is_write_signed, is_revert;
+    char cafd_ver[16] = "";
+    unsigned char cafid8[8];
     int have_bak, have_mirror = 1, mirror_err = 0, orig_ok = 1, nsets = 0;
     long ts;
 
@@ -537,6 +539,12 @@ int main(int argc, char **argv)
     }
     lg("1. lecture voiture OK : Signature[0..3]=%02X %02X %02X %02X",
        cur_sig[0], cur_sig[1], cur_sig[2], cur_sig[3]);
+    if (read_n("/dev/eeprom/Coding/Cod_Master/CAF_ID", cafid8, 8) == 0) {
+        cafd_version(cafid8, cafd_ver, sizeof cafd_ver);
+        lg("1. CAFD version lue : %s", cafd_ver);
+    } else {
+        lg("1. WARN: CAF_ID non lu (%s) : verdict sur le build seul.", strerror(errno));
+    }
 
     /* ---- backup (ALWAYS attempted, before anything), in a directory of its own ---- */
     snprintf(bdir, sizeof bdir, "%s/BACKUP", g_usb);
@@ -584,11 +592,12 @@ int main(int argc, char **argv)
      * (catalog + witnesses + signature policy + MFi) before any byte is written. */
     if (is_write_hmi) {
         const char *build = getenv("CIC_HMIMAIN_BUILD");
+        const char *key = cafd_ver[0] ? cafd_ver : build;
         unsigned char decl_target[HMI_LEN];
         char vreason[160];
         enum verdict v;
         lg("4. verdict (lecture seule) ...");
-        v = verdict_gate(build, cur_hmi, cur_sig, g_usb, decl_target, vreason, sizeof vreason);
+        v = verdict_gate(key, cur_hmi, cur_sig, g_usb, decl_target, vreason, sizeof vreason);
         lg("   verdict : %s", vreason);
         if (v == VERDICT_INCOMPATIBLE) {
             lg("ABORT: verdict NON VERT (%s). Aucune ecriture.", vreason);
@@ -619,6 +628,7 @@ int main(int argc, char **argv)
      * with 000003FC, write HMI + Signature + mirror. Verdict-gated like write-hmi. */
     if (is_write_signed) {
         const char *build = getenv("CIC_HMIMAIN_BUILD");
+        const char *key = cafd_ver[0] ? cafd_ver : build;
         const struct catalog_entry *ce;
         unsigned char decl_target[HMI_LEN], ncd648[648], mod648[648], modsig[SIG_LEN];
         unsigned char ncd_blk[5][NCD_BLK_MAX];
@@ -626,7 +636,7 @@ int main(int argc, char **argv)
         enum verdict v;
         int i;
 
-        v = verdict_gate(build, cur_hmi, cur_sig, g_usb, decl_target, vreason, sizeof vreason);
+        v = verdict_gate(key, cur_hmi, cur_sig, g_usb, decl_target, vreason, sizeof vreason);
         lg("4. verdict : %s", vreason);
         if (v == VERDICT_INCOMPATIBLE) { lg("ABORT: verdict NON VERT (%s). Aucune ecriture.", vreason); return finish(RC_MISMATCH); }
         if (v == VERDICT_DEJA_CODE) { lg("4. DEJA CODE : saut a l'installation. Aucune ecriture."); return finish(RC_DRYRUN); }
@@ -649,7 +659,7 @@ int main(int argc, char **argv)
         }
         lg("4. 648 octets signes reconstruits (ordre prouve par la Signature).");
 
-        ce = catalog_find(build);
+        ce = catalog_find(key);
         ncd_apply_and_sign(ncd648, ce, mod648, modsig);
         lg("4. edit-set applique + Signature recalculee (prefixe %02X%02X%02X%02X).",
            modsig[0], modsig[1], modsig[2], modsig[3]);

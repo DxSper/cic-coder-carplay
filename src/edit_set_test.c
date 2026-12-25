@@ -174,6 +174,15 @@ int main(void)
         else { failures++; printf("FAIL verdict gate witness hors valeurs: %s\n", err); }
     }
 
+    {
+        unsigned char cafid[8] = { 0x05, 0x00, 0x00, 0x00, 0xF9, 0x07, 0x06, 0x3B };
+        char v[16];
+        cafd_version(cafid, v, sizeof v);
+        if (!strcmp(v, "007_006_059") && catalog_find("007_006_059") != 0 && catalog_find("006_008_004") == 0)
+            printf("ok   CAFD version key %s -> entry, FDL name absent\n", v);
+        else { failures++; printf("FAIL CAFD version key: %s\n", v); }
+    }
+
     if (failures) { printf("%d failure(s)\n", failures); return 1; }
     printf("all edit-set validation checks passed\n");
     return 0;
