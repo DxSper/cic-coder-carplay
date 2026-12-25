@@ -1,5 +1,5 @@
 mount: /mnt/umass00100t6
-writer: # ls -l /tmp/rhw; echo _E''12_$?_
+writer: # ls -l /tmp/rhw; echo _E''14_$?_
 -rwxr-xr-x  2 root      0             44319 Nov 30  1979 /tmp/rhw
 [PASS] 1a_version_absente           rc=2 (att 2) etat_inchange=True
 [PASS] 1b_temoin_hors               rc=2 (att 2) b19=0x20 inchange=True
@@ -9,8 +9,8 @@ writer: # ls -l /tmp/rhw; echo _E''12_$?_
 [PASS] positif_write_signed         rc=0 (att 0) b19=0xcc sigpref=00000020 miroir=HMI:True
 [PASS] 2_rollback_CIC_FAULT_AFTER   rc=4 (att 4 rollback interne) ; depart_restaure=True HMI=0x44 Sig_pref=00000020
 [PASS] 6_mix_incoherent_refuse      rc=2 (att 2 reconstruction impossible) inchange=True
-[PASS] 5b_menu_pas_ecriture_sans_oui writer_spawn=False b19=0x44 result=0 (att: pas d'ecriture, b19=0x44)
-[PASS] 5a_menu_apply_oui_ecrit      result=10 writer_rc=0 b19=0xcc (att: result=10, rc=0, b19=0xcc)
+[PASS] 5b_menu_non_rien_ecrit       end result=0 writer_rc=-2 === ; avant_reponse_inchange=True ; apres b19=0x44
+[PASS] 5a_menu_oui_ecrit            end result=10 writer_rc=0 === ; avant_reponse_inchange=True ; apres b19=0xcc
 
 ================= RESUME =================
   1a_version_absente           PASS
@@ -21,8 +21,8 @@ writer: # ls -l /tmp/rhw; echo _E''12_$?_
   positif_write_signed         PASS
   2_rollback_CIC_FAULT_AFTER   PASS
   6_mix_incoherent_refuse      PASS
-  5b_menu_pas_ecriture_sans_oui PASS
-  5a_menu_apply_oui_ecrit      PASS
+  5b_menu_non_rien_ecrit       PASS
+  5a_menu_oui_ecrit            PASS
   TOTAL: 10/10 PASS
 [NOTE] 4_edit_set_test            HOST-only (toolchain SH4 absent du banc) : src/edit_set_test.c, deja VERT chez le proprietaire du writer. Non rejoue ici (fixtures MFi host).
 EXIT=0

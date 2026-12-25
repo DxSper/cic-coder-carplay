@@ -10,5 +10,6 @@
 ================= RESUME BALAYAGE =================
   catalogue applicables : 74/74
   absentes refusees     : 5/5
+  EEPROM inchangee      : True
   VERDICT: SWEEP PASS
 EXIT=0

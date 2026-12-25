@@ -4,7 +4,7 @@ Tout sur banc out-accel (flash volatile, isole). Oracle d'etat = e2pdump (flush+
 Writer = cic-coder-carplay/out/remotehmi_writer (frais). Faute = libfault.so (LD_PRELOAD).
 Baseline VERT = EEPROM stage avec la paire reelle F30 (f30_real648 + f30_realsig),
 CAF_ID -> version 007_006_059 (au catalogue). Rien sur voiture."""
-import sys, os, time, re, struct, shutil, subprocess, threading
+import sys, os, time, re, struct, shutil, subprocess
 from pathlib import Path
 sys.path.insert(0, "."); import cicvm, fastmatrix
 
@@ -130,48 +130,84 @@ def run_writer(usb, mode, armed=True, preload=None, faultenv=""):
             except: rc=None
     return rc,o
 
-def run_menu(mnt, confirm_yes):
-    """Pilote le menu iDrive headless (dxmenu) une fois ; -> (log, dump_bytes_D0_b19).
-    dxmenu tourne au PREMIER PLAN dans un thread (il tient ser1) ; la molette est pilotee
-    par UDP (vm.knob, independant de ser1). Le polling live du log est impossible (ser1
-    occupe + un seul shell ; dxmenu en arriere-plan ne logge pas) : on assert sur le log final."""
-    u="%s/run_menu"%mnt
-    for k in ("HMI","ExBox","Audio_System","Telefon_Telematik_Online","System_Adjustment","APIX","CAF_ID","SIG","BHMI"):
-        gg("cp %s/stage/%s %s"%(mnt,k,EEP[k]))
-    gg("sync; rm -f /tmp/DXMENU.TXT")
-    holder={}
-    def _menu():
-        holder['out']=g("cd /tmp; DXMENU_HEADLESS=1 DXMENU_LOG=/tmp CIC_USB_DIR=%s LD_LIBRARY_PATH=/tmp /tmp/dxmenu 300 40 2>&1"%u, 80)
-    th=threading.Thread(target=_menu); th.start()
-    time.sleep(5.0)                                   # menu pret (verdict + page 0)
-    vm.knob.rotate(6); time.sleep(2.0)                # nav -> sel=6 (APPLY)
-    vm.knob.key(8,True); time.sleep(0.25); vm.knob.key(8,False)   # push central = code 8 -> S_CONFIRM
-    time.sleep(2.5)
-    if confirm_yes:
-        vm.knob.rotate(1); time.sleep(1.5)            # tourner -> OUI
-    vm.knob.key(8,True); time.sleep(0.25); vm.knob.key(8,False)   # push (OUI si tourne, sinon defaut NON)
-    th.join(70)
-    log=gg("cat /tmp/DXMENU.TXT 2>/dev/null")
-    dump=gg("/tmp/e2pd")
-    b19=None
-    m=re.search(r"D0\s+\d+\s+([0-9a-f]+)",dump)
-    if m: b19=int(m.group(1)[38:40],16)
-    return log,b19
+RAMLOG=None   # chemin du log RAM de dxmenu, lu dans sa source (ecrit au fil de l'eau)
+def ramlog():
+    global RAMLOG
+    if RAMLOG is None:
+        RAMLOG=re.search(r'#define\s+RAMLOG\s+"([^"]+)"',(REPO/"src/dxmenu.c").read_text(errors="replace")).group(1)
+    return RAMLOG
 
-def menu_case(mnt, confirm_yes, want_write, retries=1):
-    """Rejoue run_menu avec un retry borne si le menu n'a pas abouti (robustesse CI)."""
-    for attempt in range(retries+1):
-        log,b19=run_menu(mnt, confirm_yes)
-        res=re.search(r"result=(-?\d+)\s+writer_rc=(-?\d+)",log)
-        wrote=("writer rc=" in log)
-        reached=("sel=6" in log)
-        if want_write:
-            ok = res is not None and res.group(1)=="10" and res.group(2)=="0" and b19==0xcc
-        else:
-            ok = (not wrote) and b19==0x44 and (res is None or res.group(1)!="10")
-        if ok or (reached and not want_write): return log,b19,res,wrote,ok
-        if attempt<retries: print("   (menu retry %d : sel6=%s res=%s)"%(attempt+1,reached,res.group(1) if res else "?"))
-    return log,b19,res,wrote,ok
+class MenuStep(Exception): pass
+
+def menu_wait(pat, after=0, timeout=30, what=""):
+    """Attend `pat` dans le log au-dela de `after` ; -> position de fin du motif."""
+    end=time.monotonic()+timeout; log=""
+    while time.monotonic()<end:
+        log=menu_log(); m=re.search(pat,log[after:])
+        if m: return after+m.end()
+        time.sleep(0.2)
+    raise MenuStep("pas de %s ; fin du log: %r"%(what or pat, log[-300:]))
+
+def menu_log():
+    # seules les lignes horodatees de dxmenu : ni echo de commande ni invite
+    return "".join(l+"\n" for l in gg("cat %s"%ramlog(),20).splitlines() if re.match(r"\s*\d+\.\d\d ",l))
+
+def menu_turn(n, after, timeout=15):
+    """Tourne de n crans et attend que dxmenu en ait compte exactement n."""
+    vm.knob.rotate(n); end=time.monotonic()+timeout; got=0
+    while time.monotonic()<end:
+        log=menu_log(); got=sum(int(x) for x in re.findall(r"knob turn=(-?\d+)",log[after:]))
+        if got==n: return len(log)
+        if abs(got)>abs(n): break
+        time.sleep(0.2)
+    raise MenuStep("rotation %d demandee, %d comptee"%(n,got))
+
+def menu_push(state, sel, after):
+    vm.knob.key(8,True); time.sleep(0.15); vm.knob.key(8,False)     # 8 = appui central
+    return menu_wait(r"knob turn=0 push=1 state=%d sel=%d\n"%(state,sel),after,10,"appui (page %d, ligne %d)"%(state,sel))
+
+def run_menu(mnt, confirm_yes):
+    """dxmenu headless en arriere-plan, pilote pas a pas sur son log. -> (log, etat avant, etat avant OUI, etat apres)"""
+    gg("slay -f dxmenu >/dev/null 2>&1"); stage(mnt); gg("rm -f %s /tmp/DXMENU.TXT"%ramlog())
+    before=e2pdump(None)
+    # parentheses obligatoires : Shell ajoute "; echo ..." et "& ;" est une erreur de syntaxe ksh
+    gg("(cd /tmp; DXMENU_HEADLESS=1 DXMENU_LOG=/tmp CIC_USB_DIR=%s/run_menu LD_LIBRARY_PATH=/tmp /tmp/dxmenu 300 60 </dev/null >/tmp/dxout 2>&1 &)"%mnt)
+    menu_wait(r"verdict=1 ",0,30,"verdict vert"); menu_wait(r"page 0 visible",0,30)
+    at=menu_wait(r"rotary=1@\S+ push=1@\S+",0,30,"molette")
+    time.sleep(0.5)                                                  # premiere lecture de reference de la molette
+    at=menu_turn(6,at)                                               # ligne 6 = APPLY
+    at=menu_push(0,6,at); at=menu_wait(r"page 1 visible",at,10)
+    time.sleep(0.6)                                                  # garde dxmenu : 0,3 s apres affichage
+    if confirm_yes: at=menu_turn(1,at)
+    mid=e2pdump(None)                                                # apres APPLY, avant la reponse
+    at=menu_push(1,6,at)
+    if confirm_yes:
+        menu_wait(r"writer rc=-?\d+",at,60)
+    else:
+        at=menu_wait(r"page 0 visible",at,10,"retour au menu"); time.sleep(0.6)
+        at=menu_turn(2,at); menu_push(0,8,at)                        # ligne 8 = CANCEL
+    menu_wait(r"=== dxmenu end result=",at,40)
+    return menu_log(), before, mid, e2pdump(None)
+
+def full(d): return all(len(d.get(k,b""))==n for k,n in (("D0",120),("D1",132),("D2",120)))
+
+def judge_menu(confirm_yes, log, before, mid, after):
+    """Verdict pur (testable sans VM). Une preuve manquante est un echec, jamais un succes."""
+    m=re.search(r"dxmenu end result=(-?\d+) writer_rc=(-?\d+)",log)
+    if not (m and full(before) and full(mid) and full(after)): return False
+    if "page 1 visible" not in log or before!=mid or before["D0"][19]!=0x44: return False
+    spawned="confirmed on screen" in log or "writer rc=" in log
+    if confirm_yes:
+        return (spawned and m.groups()==("10","0") and after["D0"]==hmi_target==after["D2"] and after["D1"]==modsig)
+    return not spawned and m.groups()==("0","-2") and after==before
+
+def menu_case(name, mnt, confirm_yes):
+    try: log,b,mid,a=run_menu(mnt,confirm_yes)
+    except MenuStep as ex:
+        check(name,False,"etape bloquee : %s"%ex); return
+    m=re.search(r"end result=.*",log)
+    check(name,judge_menu(confirm_yes,log,b,mid,a),"%s ; avant_reponse_inchange=%s ; apres b19=0x%02x"%(
+        m.group(0) if m else "?", b==mid, a.get("D0",b"\0"*20)[19]))
 
 if __name__=="__main__":
   vm=cicvm.VM("ci_gate")
@@ -194,32 +230,32 @@ if __name__=="__main__":
       u=new_usb(mnt,"1a"); stage(mnt, {"CAF_ID":"CAF_ID_OMIT"})
       before=e2pdump(u); rc,log=run_writer(u,"write-signed")
       after=e2pdump(u)
-      check("1a_version_absente", rc==2 and before==after,
+      check("1a_version_absente", rc==2 and full(before) and before==after and "build 006_008_004 absent du catalogue" in log,
             "rc=%s (att 2) etat_inchange=%s"%(rc, before==after))
 
       # ---------- CASE 1b : temoin hors valeurs ----------
       u=new_usb(mnt,"1b"); stage(mnt, {"HMI":"HMI_B19"})
       before=e2pdump(u); rc,log=run_writer(u,"write-signed"); after=e2pdump(u)
-      check("1b_temoin_hors", rc==2 and before==after,
+      check("1b_temoin_hors", rc==2 and full(before) and before==after and "temoin REMOTE_HMI hors valeurs plausibles" in log,
             "rc=%s (att 2) b19=0x%02x inchange=%s"%(rc, after.get("D0",b"\0"*20)[19], before==after))
 
       # ---------- CASE 1c : Signature corrompue ----------
       u=new_usb(mnt,"1c"); stage(mnt, {"SIG":"SIG_BAD"})
       before=e2pdump(u); rc,log=run_writer(u,"write-signed"); after=e2pdump(u)
-      check("1c_signature_corrompue", rc==2 and before==after,
+      check("1c_signature_corrompue", rc==2 and full(before) and before==after and "Signature non valide (prefixe FF000020)" in log,
             "rc=%s (att 2) prefixe=%s inchange=%s"%(rc, after.get("D1",b"")[:4].hex(), before==after))
 
       # ---------- CASE 1d : MFi absent ----------
       u=new_usb(mnt,"1d",with_mfi=False); stage(mnt)
       before=e2pdump(u); rc,log=run_writer(u,"write-signed"); after=e2pdump(u)
-      check("1d_mfi_absent", rc==2 and before==after,
+      check("1d_mfi_absent", rc==2 and full(before) and before==after and "prerequis CarPlay absents (MFi)" in log,
             "rc=%s (att 2) inchange=%s"%(rc, before==after))
 
       # ---------- CASE 3 : no-op deja code (HMI target + Signature RE-SIGNEE coherente) ----------
       # Reconstruction reussit (Signature == re-sign du 648 avec HMI target) PUIS DEJA_CODE -> rc=3.
       u=new_usb(mnt,"3"); stage(mnt, {"HMI":"HMI_TARGET","BHMI":"HMI_TARGET","SIG":"SIG_MOD"})
       before=e2pdump(u); rc,log=run_writer(u,"write-signed"); after=e2pdump(u)
-      check("3_no_op_deja_code", rc==3 and before==after,
+      check("3_no_op_deja_code", rc==3 and full(before) and before==after and "DEJA CODE (Signature coherente)" in log,
             "rc=%s (att 3 DEJA_CODE coherent) inchange=%s"%(rc, before==after))
 
       # ---------- POSITIF : write-signed vert ----------
@@ -247,28 +283,19 @@ if __name__=="__main__":
       # origine -> reconstruction impossible -> refuse rc=2, 0 octet.
       u=new_usb(mnt,"6"); stage(mnt, {"HMI":"HMI_TARGET"})   # Signature = realsig (origine), incoherente
       before=e2pdump(u); rc,log=run_writer(u,"write-signed"); after=e2pdump(u)
-      check("6_mix_incoherent_refuse", rc==2 and before==after,
+      check("6_mix_incoherent_refuse", rc==2 and full(before) and before==after and "reconstruction impossible" in log,
             "rc=%s (att 2 reconstruction impossible) inchange=%s"%(rc, before==after))
 
-      # ---------- CASE 5b : menu -> "pas d'ecriture sans OUI" (headless) ----------
-      # APPLY puis push SANS tourner -> S_CONFIRM defaut yes=0 -> annule -> AUCUNE ecriture.
+      # ---------- CASE 5 : menu molette ; rien n'est ecrit sans OUI ----------
       vm.knob.announce()
-      log,b19,res,wrote,ok = menu_case(mnt, confirm_yes=False, want_write=False)
-      check("5b_menu_pas_ecriture_sans_oui", ok,
-            "writer_spawn=%s b19=0x%02x result=%s (att: pas d'ecriture, b19=0x44)"%(
-              wrote, b19 or 0, res.group(1) if res else "aucun"))
-
-      # ---------- CASE 5a : menu -> APPLY -> OUI -> ecrit (headless) ----------
-      log,b19,res,wrote,ok = menu_case(mnt, confirm_yes=True, want_write=True)
-      check("5a_menu_apply_oui_ecrit", ok,
-            "result=%s writer_rc=%s b19=0x%02x (att: result=10, rc=0, b19=0xcc)"%(
-              res.group(1) if res else "?", res.group(2) if res else "?", b19 or 0))
+      menu_case("5b_menu_non_rien_ecrit", mnt, False)
+      menu_case("5a_menu_oui_ecrit", mnt, True)
 
       print("\n================= RESUME =================")
       npass=sum(1 for _,c,_ in RESULTS if c)
       for n,c,d in RESULTS: print("  %-28s %s"%(n,"PASS" if c else "FAIL"))
       print("  TOTAL: %d/%d PASS"%(npass,len(RESULTS)))
-      allpass = (npass==len(RESULTS))
+      allpass = (npass==len(RESULTS)==10)
   finally:
       vm.stop()
 

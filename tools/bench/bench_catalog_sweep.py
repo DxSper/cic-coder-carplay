@@ -51,11 +51,14 @@ try:
     # stage vert une fois (HMI/ExBox/.../SIG/BHMI), CAF_ID change par iteration
     for k in ("HMI","ExBox","Audio_System","Telefon_Telematik_Online","System_Adjustment","APIX","SIG","BHMI"):
         g("cp %s/stage/%s %s"%(mnt,k,EEP[k]))
+    g("cp %s/CFW/e2pdump /tmp/e2pd; chmod 755 /tmp/e2pd"%mnt)
+    def state(): return re.findall(r"^D[012] .*",g("/tmp/e2pd"),re.M)
+    start=state()
     npass=0; nfail=0; fails=[]
     print("=== catalogue : %d versions (attendu rc=3 applicable) ==="%len(VERS))
     for ver in VERS:
         g("cp %s/stage/caf_%s %s"%(mnt,ver,EEP["CAF_ID"])); g("sync")
-        rc,_=run_verdict(u); ok=(rc==3)
+        rc,o=run_verdict(u); ok=(rc==3 and "verdict : jeu applicable" in o and "DRY-RUN (non arme)" in o and ver in o)
         npass+=ok; nfail+=(not ok)
         if not ok: fails.append("%s rc=%s(att3)"%(ver,rc)); print("  [FAIL] %s rc=%s (att 3)"%(ver,rc))
     print("  -> %d/%d applicables OK"%(npass,len(VERS)))
@@ -63,14 +66,17 @@ try:
     opass=0
     for ver in OMIT:
         g("cp %s/stage/caf_%s %s"%(mnt,ver,EEP["CAF_ID"])); g("sync")
-        rc,_=run_verdict(u); ok=(rc==2)
+        rc,o=run_verdict(u); ok=(rc==2 and "build %s absent du catalogue"%ver in o)
         opass+=ok
         print("  [%s] %s rc=%s (att 2 absente)"%("PASS" if ok else "FAIL",ver,rc))
         if not ok: fails.append("%s rc=%s(att2)"%(ver,rc))
-    total_ok = (nfail==0 and opass==len(OMIT))
+    unchanged = len(start)==3 and state()==start
+    if not unchanged: fails.append("EEPROM modifiee ou illisible")
+    total_ok = (len(VERS)>0 and nfail==0 and opass==len(OMIT) and unchanged)
     print("\n================= RESUME BALAYAGE =================")
     print("  catalogue applicables : %d/%d"%(npass,len(VERS)))
     print("  absentes refusees     : %d/%d"%(opass,len(OMIT)))
+    print("  EEPROM inchangee      : %s"%unchanged)
     print("  VERDICT: %s"%("SWEEP PASS" if total_ok else "SWEEP FAIL : "+"; ".join(fails)))
 finally: vm.stop()
 sys.exit(0 if total_ok else 1)
