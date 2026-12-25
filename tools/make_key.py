@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Assemble a ready USB key folder: key/ + YOUR private files, which never go into git.
+"""Assemble a ready USB key folder: key/ (with the bundled MFi identity) + YOUR coding files.
 
-  python tools/make_key.py --coding DIR --mfi DIR --out DIR [--arm]
+  python tools/make_key.py --coding DIR --out DIR [--arm] [--mfi DIR]
 
 --coding  Cod_Master_HMI.orig.bin / .mod.bin (120 bytes), Signature.orig.bin / .mod.bin (132 bytes)
---mfi     certificate.p7b, identity.pk8 (without them CarPlay installs but does not connect)
+--mfi     optional override: certificate.p7b, identity.pk8. Default: key/MFI/ (bundled test identity)
 --out     new or empty folder; copy its content to the root of the FAT32 stick
 --arm     adds CFW/fsprobe_write.marker: ONE write attempt. Without it nothing can be coded.
 """
@@ -32,7 +32,8 @@ def main():
         ap.error("--out must be a new or empty folder")
 
     files = {p.relative_to(ROOT / "key").as_posix(): p.read_bytes()
-             for p in (ROOT / "key").rglob("*") if p.is_file()}
+             for p in (ROOT / "key").rglob("*")
+             if p.is_file() and "MFI" not in p.relative_to(ROOT / "key").parts}
     # the key's autorun is always the encoded form of the readable source
     files["copie_scr.sh"] = transform((ROOT / "src/copie_scr.src.sh").read_bytes())
     for name, size in CODING.items():
@@ -40,12 +41,18 @@ def main():
         if not p.is_file() or p.stat().st_size != size:
             ap.error(f"{p}: missing, or not {size} bytes")
         files["CFW/" + name] = p.read_bytes()
-    if a.mfi:
+    mfi_added = False
+    mfi_dir = a.mfi or (ROOT / "key" / "MFI")
+    if mfi_dir.is_dir():
         for name in MFI:
-            p = a.mfi / name
+            p = mfi_dir / name
             if not p.is_file():
                 ap.error(f"{p}: missing")
             files["MFI/" + name] = p.read_bytes()
+        src = mfi_dir / "SOURCE.txt"
+        if src.is_file():
+            files["MFI/SOURCE.txt"] = src.read_bytes()
+        mfi_added = True
     if a.arm:
         files["CFW/fsprobe_write.marker"] = b"ARMED: consumed after one write attempt\n"
 
@@ -56,8 +63,8 @@ def main():
         if p.read_bytes() != data:
             sys.exit(f"{p}: read back differs")
     print(f"{len(files)} files -> {a.out}  ({'ARMED for one write' if a.arm else 'NOT armed'})")
-    if not a.mfi:
-        print("no --mfi: CarPlay will not connect")
+    if not mfi_added:
+        print("no MFi identity: CarPlay will not connect")
 
 
 if __name__ == "__main__":

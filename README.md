@@ -29,14 +29,17 @@ The stick carries a **compiled** binary of `src/` — the CIC runs SH4/QNX machi
 The source is all here, and `tools/build.sh` is the exact command that produces the binary, so
 you can rebuild it yourself and check it matches. Nothing is hidden behind a blob.
 
-Two things are **never** committed, because they belong to one car or hold a private key:
+Two things are treated specially:
 
-- **Your coding and its signature** (`Cod_Master_HMI.*.bin`, `Signature.*.bin`). Specific to a
-  single car. Never use another car's.
-- **The MFi identity** (`certificate.p7b`, `identity.pk8`). Without it CarPlay installs but
-  won't connect.
+- **Your coding and its signature** (`Cod_Master_HMI.*.bin`, `Signature.*.bin`) are **never**
+  committed: they are specific to one car. Never use another car's.
+- **The MFi identity** (`certificate.p7b`, `identity.pk8`) is **bundled** in `key/MFI/` so a
+  stick connects out of the box. It is a shared experimental identity from the public
+  [DiPlay 0.2.6](https://github.com/shihabal3amri/DiPlay/releases/tag/v0.2.6) APK — see
+  `key/MFI/SOURCE.txt`. It is **not** an Apple-issued certificate and Apple may stop trusting
+  it at any time; if you have your own identity, pass `--mfi YOUR_DIR` to `make_key.py`.
 
-`.gitignore` blocks both, plus the BMW firmware files.
+`.gitignore` blocks the car-specific coding and the BMW firmware files.
 
 ## Build
 
@@ -54,12 +57,13 @@ the layer-manager client). Output goes to `out/`.
 ## Make a stick
 
 ```sh
-python tools/make_key.py --coding CODING_DIR --mfi MFI_DIR --out OUT_DIR --arm
+python tools/make_key.py --coding CODING_DIR --out OUT_DIR --arm
 ```
 
-Copy the contents of `OUT_DIR` to the root of a FAT32 stick. Without `--arm` the menu shows but
-nothing is written. With `--arm`, exactly one write attempt is allowed. In-car steps are in
-`key/README-INSTALL.txt`.
+`--mfi MFI_DIR` is optional: without it the bundled identity in `key/MFI/` is used, so CarPlay
+connects without you supplying anything. Copy the contents of `OUT_DIR` to the root of a FAT32
+stick. Without `--arm` the menu shows but nothing is written. With `--arm`, exactly one write
+attempt is allowed. In-car steps are in `key/README-INSTALL.txt`.
 
 ## Compatibility
 

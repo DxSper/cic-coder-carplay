@@ -1,12 +1,11 @@
 # private or car-specific: never commit
-*.pk8
-*.p7b
+# The MFi identity in key/MFI/ is committed on purpose: it is a shared experimental
+# identity (see key/MFI/SOURCE.txt), not a personal Apple certificate.
 *.pem
 Cod_Master_HMI*.bin
 Cod_Backup_HMI*.bin
 Signature*.bin
 *.marker
-MFI/
 private/
 key/BACKUP/*
 !key/BACKUP/.gitkeep
