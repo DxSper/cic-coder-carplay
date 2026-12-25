@@ -32,6 +32,21 @@ run anything that writes your CIC's EEPROM.
   more. Adding a build here is done in the open: run the read-only probe, share the log, a
   verified profile gets added (until then that build is refused).
 
+## What V2.0.0 did on a second unit (field observation)
+
+A V2.0.0 stick run was captured on a different CIC HIGH unit (its `CODINGMENU/run-1/` log):
+
+- Unit identity: `Firmware K10265K`, `Software LxH_A_K10201A_CL_asn_SW_K10185A|6.7.12`,
+  `HU CicHighAsn`. A second build, distinct from `B1107-501-1123S`.
+- It reads coding over the HSFZ diag socket (`127.0.0.1:6801`, `22 3000`, source `f4`,
+  target `63`). On that unit the request got zero reply bytes (`tx_bytes=11 rx_bytes=0`,
+  `NO_DIAG_REPLY`, `SERIES_DETECTED unknown`) and the tool refused to code.
+- Its menu finds the iDrive knob at runtime by scanning for the controller object
+  (`CCS gate +0xb0 proxy +0x30 turn +0x754 push +0x7e8`) instead of hardcoding per-build
+  vtable addresses. That runtime scan is the mechanism worth adopting here: the menu could
+  navigate on unmapped builds without a per-firmware table, then log the build and refuse
+  coding until that build is verified.
+
 ## The honest bottom line
 
 If you want the widest car coverage and a turnkey tool, the closed tools do more. If you want

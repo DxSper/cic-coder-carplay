@@ -3,6 +3,9 @@
 A USB stick for BMW **CIC HIGH** head units. From the car's own iDrive menu it writes the
 coding CarPlay needs, then installs CarPlay.
 
+**No coding hardware needed.** Everything runs from one USB stick: no laptop, no BimmerCode,
+no ENET cable, no E-Sys. Coding and the CarPlay install both go over USB.
+
 > Tested on one car so far: an F30 with HmiMain `B1107-501-1123S`. The coding was written,
 > read back, and survived power cycles; CarPlay installed. Everything else has only run on a
 > virtual bench. **A failed EEPROM write can brick the unit. Use at your own risk.**
@@ -20,6 +23,8 @@ the menu appears on the display and you drive it with the iDrive knob.
 | `src/copie_scr.src.sh` | the script the car runs when the stick is inserted (readable form) |
 | `key/` | the stick template, with CarPlay 2027.1.43 — no car data, not armed |
 | `tools/make_key.py` | builds a ready stick from the template plus your own private files |
+| `tools/make_release.py` | builds the plug-and-play release zip (stick + SHA256SUMS) |
+| `key/tutorial.txt` | short quick-start that ships on every stick |
 | `tools/build.sh` | compiles the menu and the writer (QNX 6.3.2 SH4 toolchain) |
 | `tests/` | offline test of the menu navigation |
 
@@ -64,6 +69,19 @@ python tools/make_key.py --coding CODING_DIR --out OUT_DIR --arm
 connects without you supplying anything. Copy the contents of `OUT_DIR` to the root of a FAT32
 stick. Without `--arm` the menu shows but nothing is written. With `--arm`, exactly one write
 attempt is allowed. In-car steps are in `key/README-INSTALL.txt`.
+
+To publish a release zip users unzip straight onto a FAT32 stick:
+
+```sh
+python tools/make_release.py --coding CODING_DIR --version 0.1.1 --out dist --arm
+```
+
+produces `dist/cic-coder-carplay-stick-v0.1.1.zip` + `SHA256SUMS` + `build-log.txt`.
+
+On a car that is not in the supported list the stick writes nothing: it saves
+`LOGS/CICINFO.TXT`, the menu and writer logs, and the car's coding blocks under `BACKUP/`, and
+writes `SEND-LOGS.txt` telling the user which files to send. Those logs are how a build gets
+added.
 
 ## Compatibility
 
