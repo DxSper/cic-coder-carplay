@@ -22,6 +22,24 @@ dictionary). Keyed by the CAFD version `CAFD_000000F9_<V>`.
 The authoritative list lives in [`src/catalog.h`](../src/catalog.h); this file is generated from
 it and the bench sweep (`tools/bench/bench_catalog_sweep.py`) re-checks all 74 on every run.
 
+## E-series and F-series: one head unit, one coding
+
+The CIC HIGH is a **single ECU family** (`HU_CIC` / `HU_CICHB`) fitted across the late
+E-series (E81/E82/E84/E87/E88/E89, E90/E91/E92/E93, E60/E61, E70/E71) and the F-series
+(F01/F02/F07/F10/F11/F25/F30...). Both sides share the **same F9 CAFD family (`000000F9`)**,
+the same 648-byte coding block, the same six parameters at the same offsets/masks, and the
+same signing key (`000003FC`).
+
+Because the catalogue below is keyed by the **CAFD version, not by the chassis**, an E-series
+CIC whose version is in the list is coded **exactly like the F30** — the verdict, the
+edit-set, the re-sign and the write path are all chassis-independent. The bench sweep covers
+every version in the list, E-series-era included.
+
+Two edges stay refused on purpose:
+- the **earliest E-series CIC (2008)** whose layout predates `CONNECTED_DRIVE` — those are the
+  34 early CAFDs omitted below; the CarPlay set needs all six parameters;
+- any version whose layout does not document the full set — **refused, never guessed**.
+
 ## What is proven, and what isn't
 
 - **Proven:** the coding edit-set for all 74 versions (PSdzData dictionary, byte-level layout);
