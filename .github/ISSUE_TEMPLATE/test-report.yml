@@ -1,0 +1,112 @@
+name: Test report
+description: You ran the stick on a CIC HIGH unit. Report the outcome here.
+title: "[test] "
+labels: ["test-report"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Nothing is written to your car unless the stick says compatible. A refusal is a normal, useful result — it gives us the data to add your build.
+
+        The logs may contain your VIN. Mask it in the text fields if you care; it is not needed.
+
+  - type: checkboxes
+    id: prereq
+    attributes:
+      label: Before you post
+      options:
+        - label: The zip was extracted to the root of the stick, no subfolder
+          required: true
+        - label: The stick is FAT32 (exFAT and NTFS are not mounted by the head unit)
+          required: true
+        - label: Ignition was on and nothing was unplugged during the run
+          required: true
+        - label: The stick is disarmed by default and only writes after a YES on the knob
+          required: true
+
+  - type: dropdown
+    id: outcome
+    attributes:
+      label: What happened
+      options:
+        - Refused, nothing written
+        - Compatible, coded, still in place after an ignition cycle
+        - Coded but did not survive the ignition cycle
+        - Menu never appeared
+        - Menu appeared but the knob did nothing
+        - Something else (describe below)
+    validations:
+      required: true
+
+  - type: input
+    id: tool_version
+    attributes:
+      label: Stick version
+      description: The release tag you downloaded, e.g. v0.1.1
+      placeholder: v0.1.1
+    validations:
+      required: true
+
+  - type: input
+    id: car
+    attributes:
+      label: Car
+      description: Chassis and model year
+      placeholder: F10, 2013
+    validations:
+      required: true
+
+  - type: dropdown
+    id: origin
+    attributes:
+      label: Is the CIC factory-fitted or retrofitted?
+      options:
+        - Factory
+        - Retrofit
+        - Unknown
+    validations:
+      required: true
+
+  - type: input
+    id: build_shown
+    attributes:
+      label: What the menu displayed
+      description: Build string, version line, or the exact refusal text
+      placeholder: UNSUPPORTED HMIMAIN BUILD — M12162A
+    validations:
+      required: true
+
+  - type: input
+    id: bl_id
+    attributes:
+      label: BL_ID (optional)
+      description: First 4 bytes of the Signature, if the logs show them
+      placeholder: 000003FC
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: |
+        Zip the LOGS/ folder from the stick and drag the zip into this box.
+        SEND-LOGS.txt lists exactly which files matter — include all of them.
+      placeholder: drag the zip here
+    validations:
+      required: true
+
+  - type: dropdown
+    id: knob
+    attributes:
+      label: Did the knob work?
+      options:
+        - "Yes"
+        - "No"
+        - Not applicable
+    validations:
+      required: true
+
+  - type: textarea
+    id: notes
+    attributes:
+      label: Anything else
+      description: Other symptoms, screenshots, what you had done to the unit before
