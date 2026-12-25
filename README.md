@@ -62,9 +62,11 @@ nothing is written. With `--arm`, exactly one write attempt is allowed. In-car s
 Target is the **CIC HIGH** head unit, which is fitted to both F-series and late E-series cars —
 not a specific body.
 
-The menu reads the iDrive knob at addresses that are specific to each HmiMain build. On a build
-that hasn't been mapped, the knob isn't found, the menu can't be navigated, and nothing is
-written. The writer also refuses unless the car's current coding matches the expected reference.
+The menu identifies the running HmiMain build (by scanning for each known profile's iDrive
+controller objects) and reads the knob with that build's addresses. On a build that hasn't been
+mapped, it shows **UNSUPPORTED HMIMAIN BUILD**, the knob stays unavailable, the menu can't be
+navigated, and nothing is written. The writer also refuses unless the car's current coding
+matches the expected reference.
 
 - **Confirmed:** `B1107-501-1123S` (F30).
 - **Other F-series CIC HIGH builds:** same approach; each build needs its knob addresses mapped
