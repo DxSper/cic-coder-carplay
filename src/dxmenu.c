@@ -89,12 +89,13 @@ extern int lmgrShowDisplayables(int *cids, int n, int display);
 /* ===================== coding (read-only, display) ===================== */
 #define HMI_DEV  "/dev/eeprom/Coding/Cod_Master/HMI"
 #define HMI_SIZE 120
-#define NOPT 5
+#define NOPT 6
 static const struct { int byte; unsigned char mask; const char *name; } FEAT[NOPT] = {
     { 19, 0x38, "REMOTE_HMI"      },
     { 19, 0x80, "A4A"             },
     { 56, 0x04, "A4A_REMOTE_APPS" },
     { 49, 0x08, "TERMINAL_UI"     },
+    { 56, 0x40, "CONNECTED_DRIVE" },
     {  3, 0x40, "SVS"             },
 };
 
@@ -103,9 +104,14 @@ static const struct { int byte; unsigned char mask; const char *name; } FEAT[NOP
  * unknown one is refused (see hmi_profiles.h + detect_hmi/knob_init below), rather than
  * reading memory at addresses from the wrong firmware. */
 #include "hmi_profiles.h"
+#include "verdict.h"
 static const struct hmi_profile *g_prof;   /* NULL until a known build is identified */
 static char g_hmiver[48];                  /* build string found in HmiMain, for log + UI */
 static volatile int g_unsupported;         /* 1 = HmiMain found but its build is not supported */
+static unsigned char g_hmi[HMI_SIZE];      /* full HMI block, read-only */
+static unsigned char g_sig[132];           /* Signature header block, read-only */
+static int g_verdict = -1;                 /* enum verdict, -1 = not computed yet */
+static char g_vreason[160];                /* verdict reason, shown on the menu */
 
 /* ===================== colors / 5x7 font (from dxcoder) ===================== */
 #define C_BG 0x101418
@@ -320,10 +326,14 @@ static void *knob_thread(void *arg){
     return 0;
 }
 
-/* read 5 features from the EEPROM (read-only) into st[] (1=aktiv). */
-static void read_feats(int *st){
+/* read the full HMI + Signature header (read-only) and decode the 5 features into st[]. */
+static void read_coding(int *st){
     unsigned char d[HMI_SIZE]; FILE*f=fopen(HMI_DEV,"rb");
     memset(d,0,sizeof d); if(f){ fread(d,1,HMI_SIZE,f); fclose(f);}
+    memcpy(g_hmi,d,HMI_SIZE);
+    memset(g_sig,0,sizeof g_sig);
+    f=fopen("/dev/eeprom/Coding/Signature","rb");
+    if(f){ fread(g_sig,1,sizeof g_sig,f); fclose(f); }
     for(int i=0;i<NOPT;i++){ int s=0; unsigned char m=FEAT[i].mask; while(m&&!((m>>s)&1))s++;
         st[i]=((d[FEAT[i].byte]&FEAT[i].mask)>>s)==1; }
 }
@@ -399,7 +409,7 @@ int main(int argc,char**argv){
     const char *note="";
     gf_color_t done_col=C_WARN;
     double t_act=now(), t_draw=0, t_page=0, slow=0.5, t_done=0;
-    read_feats(cur); for(i=0;i<NOPT;i++) want[i]=1;   /* the signed combination: all ON */
+    read_coding(cur); for(i=0;i<NOPT;i++) want[i]=1;   /* the signed combination: all ON */
     if(pthread_create(&th,0,knob_thread,0)!=0) L("no knob thread\n");
     set_prio(13);
 
@@ -419,7 +429,8 @@ int main(int argc,char**argv){
                 else if(k==R_CANCEL){ st=S_DONE; strcpy(done_big,"CANCELLED"); strcpy(done_sub,"NOTHING WRITTEN - REMOVE USB"); t_done=now(); }
                 else {
                     int all=1; for(i=0;i<NOPT;i++) all&=want[i];
-                    if(k==R_APPLY && !all) note="ONLY THE ALL-ON SET IS SIGNED: SET EVERY OPTION ON";
+                    if(k==R_APPLY && g_verdict==VERDICT_INCOMPATIBLE) { /* verdict banner explains; refuse */ }
+                    else if(k==R_APPLY && !all) note="ONLY THE ALL-ON SET IS SIGNED: SET EVERY OPTION ON";
                     else { revert=k==R_RESTORE; removing=k==R_REMOVE; yes=0; st=S_CONFIRM; } } }
         } else if(st==S_CONFIRM){
             if(turn) yes = turn>0;
@@ -430,6 +441,14 @@ int main(int argc,char**argv){
         } else if(st==S_DONE && writer_rc==WR_INCOHERENT && pushed){ revert=1; st=S_WRITING; }
         if((st==S_MENU||st==S_CONFIRM) && now()-t_act>=timeout_s){
             L("inactivity timeout\n"); strcpy(done_big,"TIMEOUT"); strcpy(done_sub,"NOTHING WRITTEN - REMOVE USB"); st=S_DONE; t_done=now(); dirty=1; }
+
+        /* verdict: computed once the build is known, read-only, before any write */
+        if(g_hmiver[0] && g_verdict==-1){
+            unsigned char vtarget[HMI_SIZE];
+            const char *vusb=getenv("CIC_USB_DIR"); if(!vusb||!vusb[0]) vusb="/fs/usb0";
+            g_verdict=verdict_gate(g_hmiver,g_hmi,g_sig,vusb,vtarget,g_vreason,sizeof g_vreason);
+            L("verdict=%d %s\n",g_verdict,g_vreason);
+        }
 
         if(more) continue;
 
@@ -442,7 +461,9 @@ int main(int argc,char**argv){
             if(st==S_MENU){
                 ctext(w,16,"0XSPER CODER",4,C_FG);
                 { const char *km; gf_color_t kc;
-                  if(note[0]){ km=note; kc=C_WARN; }
+                  if(g_verdict==VERDICT_INCOMPATIBLE){ km=g_vreason; kc=C_ALARM; }
+                  else if(g_verdict==VERDICT_DEJA_CODE){ km="ALREADY CODED - NOTHING TO WRITE"; kc=C_OK; }
+                  else if(note[0]){ km=note; kc=C_WARN; }
                   else if(knob){ km="TURN TO NAVIGATE   PUSH TO SELECT"; kc=C_DIM; }
                   else if(g_unsupported){ km="UNSUPPORTED HMIMAIN BUILD - NOTHING WILL BE WRITTEN"; kc=C_ALARM; }
                   else { km="SEARCHING KNOB... NAVIGATION INACTIVE"; kc=C_WARN; }
@@ -495,7 +516,7 @@ int main(int argc,char**argv){
             if(was_bad && writer_rc!=WR_OK){ L("recovery rc=%d, still incoherent\n",writer_rc); writer_rc=WR_INCOHERENT; }
             L("writer rc=%d\n",writer_rc); log_save();
             done_col=C_WARN;
-            if(writer_rc!=WR_INCOHERENT){ int p=0; read_feats(cur);
+            if(writer_rc!=WR_INCOHERENT){ int p=0; read_coding(cur);
                 for(i=0;i<NOPT;i++){ coded&=cur[i]; p+=snprintf(fl+p,sizeof fl-p,"%s%s %s",i?"  ":"",FEAT[i].name,cur[i]?"ON":"OFF"); if(p>=(int)sizeof fl) break; } }
             result=13;
             switch(writer_rc){

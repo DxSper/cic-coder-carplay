@@ -75,9 +75,9 @@ int main(void)
         memset(cur, 0, sizeof cur);
         cur[19] = 0x44; cur[49] = 0x10; cur[56] = 0x6a;
         edit_set_apply(&CATALOG[0], cur, out);
-        if (out[19] == 0xcc && out[49] == 0x18 && out[56] == 0x6e)
-            printf("ok   apply matches Q3 (b19 0xcc, b49 0x18, b56 0x6e)\n");
-        else { failures++; printf("FAIL apply: b19=0x%02x b49=0x%02x b56=0x%02x\n", out[19], out[49], out[56]); }
+        if (out[19] == 0xcc && out[49] == 0x18 && out[56] == 0x6e && out[3] == 0x40)
+            printf("ok   apply matches Q3 (b19 0xcc, b49 0x18, b56 0x6e, SVS b3 0x40)\n");
+        else { failures++; printf("FAIL apply: b19=0x%02x b49=0x%02x b56=0x%02x b3=0x%02x\n", out[19], out[49], out[56], out[3]); }
     }
 
     {
@@ -91,7 +91,7 @@ int main(void)
     {
         unsigned char cur[EDIT_BLOCK_LEN], target[EDIT_BLOCK_LEN];
         memset(cur, 0, sizeof cur);
-        cur[19] = 0xcc; cur[49] = 0x18; cur[56] = 0x6e;
+        cur[3] = 0x40; cur[19] = 0xcc; cur[49] = 0x18; cur[56] = 0x6e;
         if (compute_verdict("B1107-501-1123S", cur, target, err, sizeof err, 1, 1) == VERDICT_DEJA_CODE)
             printf("ok   verdict deja code\n");
         else { failures++; printf("FAIL verdict deja code: %s\n", err); }
