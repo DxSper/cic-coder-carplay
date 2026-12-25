@@ -98,13 +98,14 @@ static const struct { int byte; unsigned char mask; const char *name; } FEAT[NOP
     {  3, 0x40, "SVS"             },
 };
 
-/* ===================== knob RE anchors (HmiMain.elf 1123S, -ml) =====================
- * An object vptr is the _ZTV symbol + 8 (Itanium ABI). */
-#define VT_ROTARY (0x0920c86cUL + 8)   /* CccsRotaryEncoder */
-#define VT_PUSH   (0x0920c828UL + 8)   /* CccsPushButton */
-#define ROT_STATE 0x84      /* u32: high half = absolute detent position, low byte = counter */
-#define PSH_STATE 0x84      /* u32[5]: message counter, down(0/1), direction, field, bits */
-#define FIELD_PRESS 0x1e    /* knob push; 0 = hard keys (MENU, BACK...), 0x1d = tilt */
+/* ===================== knob profile (per HmiMain build) =====================
+ * Knob object addresses are build-specific. The build is identified at startup and an
+ * unknown one is refused (see hmi_profiles.h + detect_hmi/knob_init below), rather than
+ * reading memory at addresses from the wrong firmware. */
+#include "hmi_profiles.h"
+static const struct hmi_profile *g_prof;   /* NULL until a known build is identified */
+static char g_hmiver[48];                  /* build string found in HmiMain, for log + UI */
+static volatile int g_unsupported;         /* 1 = HmiMain found but its build is not supported */
 
 /* ===================== colors / 5x7 font (from dxcoder) ===================== */
 #define C_BG 0x101418
@@ -213,8 +214,8 @@ static int rd_mem(off_t va, void *out, int n){
 }
 /* *press = the last button message is about the knob push (not MENU, not a tilt) */
 static int rd_push(int i,unsigned *cnt,int *press,int *down){
-    unsigned v[5]; if(rd_mem(g_psh[i]+PSH_STATE,v,sizeof v)!=0) return -1;
-    *cnt=v[0]; *press = v[3]==FIELD_PRESS && (v[4]&1); *down = *press && v[1]==1; return 0;
+    unsigned v[5]; if(rd_mem(g_psh[i]+g_prof->psh_state,v,sizeof v)!=0) return -1;
+    *cnt=v[0]; *press = v[3]==g_prof->field_press && (v[4]&1); *down = *press && v[1]==1; return 0;
 }
 /* Live objects sit in ordinary writable RAM. Never read device mappings (a register read can
  * hang the unit) and skip read-only segments, where the value is only a literal. */
@@ -235,23 +236,37 @@ static void scan_objects(int fd){
             while(rd<(long)want){ n=read(fd,buf+rd,(size_t)(want-rd)); if(n<=0) break; rd+=n; }
             for(pos=0; pos+4<=(unsigned long)rd; pos+=4){
                 unsigned long wv=*(unsigned long*)(buf+pos);
-                if(wv==VT_ROTARY && g_nrot<MAXK) g_rot[g_nrot++]=(off_t)(va+off+pos);
-                if(wv==VT_PUSH   && g_npsh<MAXK) g_psh[g_npsh++]=(off_t)(va+off+pos);
+                if(wv==g_prof->vt_rotary+8 && g_nrot<MAXK) g_rot[g_nrot++]=(off_t)(va+off+pos);
+                if(wv==g_prof->vt_push+8   && g_npsh<MAXK) g_psh[g_npsh++]=(off_t)(va+off+pos);
             }
         }
     }
     free(maps);
 }
-/* find HmiMain and its knob objects; both kinds are required */
+/* Find HmiMain and identify its build by the knob objects themselves: for each known
+ * profile, scan memory for its rotary+push vtables; the one whose live objects are present
+ * is the running build. No firmware file is read, so this can never block on a slow or
+ * unreadable image. An unknown build (no profile's objects found) sets g_unsupported and
+ * returns 0 — the knob stays unavailable, so the menu can't be navigated and nothing is
+ * written. */
 static int knob_init(void){
-    char p[64]; int pid=find_proc("HmiMain"), i, press; unsigned v;
+    char p[64]; int pid=find_proc("HmiMain"), i, press, pi; unsigned v;
     if(g_fd_ro>=0){ close(g_fd_ro); g_fd_ro=-1; }
+    g_prof=NULL; g_hmiver[0]=0;
     if(pid<=0) return 0;
     snprintf(p,sizeof p,"/proc/%d/as",pid); g_fd_ro=open(p,O_RDONLY); if(g_fd_ro<0) return 0;
-    scan_objects(g_fd_ro);
-    L("HmiMain pid=%d rotary=%d@0x%08lx push=%d@0x%08lx\n",pid,g_nrot,(unsigned long)g_rot[0],g_npsh,(unsigned long)g_psh[0]);
-    if(!g_nrot||!g_npsh) return 0;
-    for(i=0;i<g_nrot;i++){ if(rd_mem(g_rot[i]+ROT_STATE,&v,4)!=0) return 0; g_pos[i]=v>>16; }
+    for(pi=0;pi<N_HMI_PROFILES;pi++){
+        g_prof=&HMI_PROFILES[pi];
+        scan_objects(g_fd_ro);                 /* uses g_prof->vt_rotary/vt_push */
+        if(g_nrot && g_npsh){ strncpy(g_hmiver,g_prof->tag,sizeof g_hmiver-1); break; }
+    }
+    if(!(g_nrot && g_npsh)){ g_prof=NULL; g_unsupported=1;
+        L("HmiMain pid=%d: no known build matched -> UNSUPPORTED, nothing will be written\n",pid);
+        return 0; }
+    g_unsupported=0;
+    L("HmiMain pid=%d build=%s rotary=%d@0x%08lx push=%d@0x%08lx\n",
+      pid,g_hmiver,g_nrot,(unsigned long)g_rot[0],g_npsh,(unsigned long)g_psh[0]);
+    for(i=0;i<g_nrot;i++){ if(rd_mem(g_rot[i]+g_prof->rot_state,&v,4)!=0) return 0; g_pos[i]=v>>16; }
     for(i=0;i<g_npsh;i++) if(rd_push(i,&g_cnt[i],&press,&g_down[i])!=0) return 0;
     return 1;
 }
@@ -260,7 +275,7 @@ static int knob_init(void){
 static int knob_poll(int *turn,int *pushed){
     int i,d,press; unsigned v; *turn=0; *pushed=0;
     for(i=0;i<g_nrot;i++){
-        if(rd_mem(g_rot[i]+ROT_STATE,&v,4)!=0) return -1;
+        if(rd_mem(g_rot[i]+g_prof->rot_state,&v,4)!=0) return -1;
         d=(short)(unsigned short)((v>>16)-g_pos[i]); g_pos[i]=v>>16;
         if(d<=20&&d>=-20&&d) *turn=d;      /* a bigger jump is not a wheel movement */
     }
@@ -296,7 +311,7 @@ static void set_prio(int prio){
 static void *knob_thread(void *arg){
     int turn,push; (void)arg;
     for(;;){
-        if(!g_knob){ set_prio(10); if(knob_init()){ g_knob=1; set_prio(14); } else { sleep(4); continue; } }
+        if(!g_knob){ set_prio(10); if(knob_init()){ g_knob=1; set_prio(14); } else { sleep(g_unsupported?30:4); continue; } }
         if(knob_poll(&turn,&push)!=0){ L("knob lost, HmiMain restarted?\n"); g_knob=0; continue; }
         /* turn and push seen in the same 20 ms: order unknown, the push is dropped */
         if(turn) ev_put(turn,0); else if(push) ev_put(0,1);
@@ -425,7 +440,12 @@ int main(int argc,char**argv){
             rect(0,0,w,h,C_BG);
             if(st==S_MENU){
                 ctext(w,16,"0XSPER CODER",4,C_FG);
-                ctext(w,56, note[0]?note:knob?"TURN TO NAVIGATE   PUSH TO SELECT":"SEARCHING KNOB... NAVIGATION INACTIVE",2, note[0]||!knob?C_WARN:C_DIM);
+                { const char *km; gf_color_t kc;
+                  if(note[0]){ km=note; kc=C_WARN; }
+                  else if(knob){ km="TURN TO NAVIGATE   PUSH TO SELECT"; kc=C_DIM; }
+                  else if(g_unsupported){ km="UNSUPPORTED HMIMAIN BUILD - NOTHING WILL BE WRITTEN"; kc=C_ALARM; }
+                  else { km="SEARCHING KNOB... NAVIGATION INACTIVE"; kc=C_WARN; }
+                  ctext(w,56,km,2,kc); }
                 int ry=88, rh=(h-126)/NROW; if(rh>52) rh=52;
                 for(i=0;i<NROW;i++){ int y=ry+i*rh, k=row[i];
                     if(i==sel) rect(w/14,y-6,w-2*(w/14),rh-2,C_SEL);
