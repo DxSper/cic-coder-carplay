@@ -16,6 +16,7 @@ the menu appears on the display and you drive it with the iDrive knob.
 |---|---|
 | `src/dxmenu.c` | the on-screen menu |
 | `src/remotehmi_writer.c` | the coding writer: backup, write, read-back, rollback |
+| `src/dxknob_probe.c` | read-only knob/version probe (writes nothing; for compatibility checks) |
 | `src/copie_scr.src.sh` | the script the car runs when the stick is inserted (readable form) |
 | `key/` | the stick template, with CarPlay 2027.1.43 — no car data, not armed |
 | `tools/make_key.py` | builds a ready stick from the template plus your own private files |
@@ -91,5 +92,8 @@ If you want your build added, the probe + log procedure is in the discussion thr
 - `dxmenu` reuses the display code from
   [AAPlugin](https://github.com/josemalm32/bmw-cic-androidauto) by josemalm32: PolyForm
   Noncommercial 1.0.0 — **no commercial use** (`key/AAPLUGIN-LICENSE.md`, `key/AAPLUGIN-NOTICE.md`).
+
+- Inspired by the closed-source EWESB / "Subwoofer" CIC coder: this project is an
+  independent, open reimplementation — different code, no shared binaries.
 
 Not affiliated with BMW or Apple.
