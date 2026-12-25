@@ -5,7 +5,7 @@
  * memory through /proc/<pid>/as, READ-ONLY. Object layout measured with dxknob_probe on
  * the real 1123S HmiMain driven by a virtual controller (see knob/KNOB-RE-NOTES.md).
  *
- * FLOW (English UI, branded 0xSper): 5 CarPlay options + APPLY + RESTORE ORIGINAL + CANCEL.
+ * FLOW (English UI, branded 0xSper): 6 coding options + APPLY + RESTORE ORIGINAL + CANCEL.
  *   TURN = navigate, PUSH = toggle / choose. APPLY and RESTORE open a confirmation page
  *   whose default is NO; nothing reaches the EEPROM without that second push.
  *   Then "WRITING..." while remotehmi_writer runs, then a result screen chosen from its
@@ -18,8 +18,9 @@
  *  - APPLY runs the writer WITHOUT --arm: it stays gated by CFW/fsprobe_write.marker.
  *  - RESTORE passes --arm: the writer's revert only puts back the known original bytes,
  *    and must stay possible in the car after the marker has been consumed.
- *  - The coding set is pre-signed on the PC as one combination (all ON). A selection that
- *    is not that combination is refused instead of being silently ignored.
+ *  - The coding set is one combination (all ON); the writer re-signs it on the stick
+ *    (write-signed) after a green verdict. A selection that is not that combination is
+ *    refused instead of being silently ignored.
  *
  * Env: DXMENU_LOG(/fs/usb0)  CIC_USB_DIR(stick dir, for the writer)
  *      DXMENU_CARPLAY=1: the autorun installs CarPlay after exit code 10 or 12 (coding in
@@ -363,7 +364,7 @@ static int run_writer(int revert){
     signal(SIGCHLD,SIG_DFL);   /* if inherited as ignored, waitpid() would lose the exit code */
     if (g_hmiver[0]) setenv("CIC_HMIMAIN_BUILD", g_hmiver, 1);
     /* spawn, not fork: QNX 6.3 cannot fork a process that has threads */
-    { char *aw[]={"remotehmi_writer","write",0}, *ar[]={"remotehmi_writer","revert","--arm",0};
+    { char *aw[]={"remotehmi_writer","write-signed",0}, *ar[]={"remotehmi_writer","revert","--arm",0};
       int p=spawnv(P_NOWAIT,dst,revert?ar:aw);
       if(p==-1){ L("run_writer: spawn: %s\n",strerror(errno)); unlink(dst); return -1; }
     int st=0; pid_t r; while((r=waitpid(p,&st,0))<0 && errno==EINTR){}
