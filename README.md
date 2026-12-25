@@ -12,9 +12,11 @@ coding CarPlay needs, then installs CarPlay.
 **No coding hardware needed.** Everything runs from one USB stick: no laptop, no BimmerCode,
 no ENET cable, no E-Sys. Coding and the CarPlay install both go over USB.
 
-> Tested on one car so far: an F30 with HmiMain `B1107-501-1123S`. The coding was written,
-> read back, and survived power cycles; CarPlay installed. Everything else has only run on a
-> virtual bench. **A failed EEPROM write can brick the unit. Use at your own risk.**
+> Covers **CIC HIGH** across F-series and late E-series: the stick matches your car's **CAFD
+> version** against a 74-version catalogue (see [COMPATIBILITY.md](COMPATIBILITY.md)). The
+> on-stick re-sign is byte-for-byte verified against a real car's Signature and the write is
+> bench-validated; power-cycle persistence on a real car is the one open item.
+> **A failed EEPROM write can brick the unit. Use at your own risk.**
 
 ## What's on the stick
 
@@ -68,7 +70,7 @@ the layer-manager client). Output goes to `out/`.
 ## Make a stick
 
 ```sh
-python tools/make_key.py --coding CODING_DIR --out OUT_DIR --arm
+python tools/make_key.py --out OUT_DIR --arm
 ```
 
 `--mfi MFI_DIR` is optional: without it the bundled identity in `key/MFI/` is used, so CarPlay
@@ -79,10 +81,10 @@ attempt is allowed. In-car steps are in `key/README-INSTALL.txt`.
 To publish a release zip users unzip straight onto a FAT32 stick:
 
 ```sh
-python tools/make_release.py --coding CODING_DIR --version 0.1.1 --out dist --arm
+python tools/make_release.py --version 0.2.1 --out dist --arm
 ```
 
-produces `dist/cic-coder-carplay-stick-v0.1.1.zip` + `SHA256SUMS` + `build-log.txt`.
+produces `dist/cic-coder-carplay-stick-v0.2.1.zip` + `SHA256SUMS` + `build-log.txt`.
 
 On a car that is not in the supported list the stick writes nothing: it saves
 `LOGS/CICINFO.TXT`, the menu and writer logs, and the car's coding blocks under `BACKUP/`, and
@@ -91,25 +93,21 @@ added.
 
 ## Compatibility
 
-Target is the **CIC HIGH** head unit, which is fitted to both F-series and late E-series cars —
-not a specific body.
+Target is the **CIC HIGH** head unit — fitted to both F-series and late E-series cars, not a
+specific body. The stick reads the car's **CAFD version** and matches it against a catalogue of
+**74 CAFD_000000F9 versions** (PSdzData-derived). The full list is in
+[COMPATIBILITY.md](COMPATIBILITY.md); the authoritative source is `src/catalog.h`.
 
-The menu identifies the running HmiMain build (by scanning for each known profile's iDrive
-controller objects) and reads the knob with that build's addresses. On a build that hasn't been
-mapped, it shows **UNSUPPORTED HMIMAIN BUILD**, the knob stays unavailable, the menu can't be
-navigated, and nothing is written. The writer also refuses unless the car's current coding
-matches the expected reference.
+- **74 versions catalogued** (all sharing the same 6-parameter coding), from `006_003_006` to
+  `007_056_119`. On a version that is absent the stick refuses and saves logs.
+- **Proven:** the edit-set per version (byte-level PSdzData evidence), the on-stick re-sign
+  (byte-for-byte against a real car's Signature), and the write + rollback (emulated bench).
+- **Open:** power-cycle persistence on a real car.
+- **Community reports (unverified):** an F11 got CarPlay without the owner coding it (factory
+  coding may already have `REMOTE_HMI` aktiv). On the oldest `09` firmware the USB driver can
+  hang and needs a power-cycle.
 
-- **Confirmed:** `B1107-501-1123S` (F30).
-- **Community reports:** an F11 runs CarPlay with **no coding** (factory settings). Builds in the
-  same line as `1123S` (e.g. `B1107-501-1123L`, Build 32) are being mapped. On the oldest `09`
-  firmware the USB driver can hang and needs a power-cycle; newer C1A builds recover themselves.
-- **Other F-series CIC HIGH builds:** same approach; each build needs its knob addresses mapped
-  and verified first.
-- **E-series CIC HIGH:** plausible but **unverified** — the coding write path may differ from
-  F-series and has not been confirmed on real hardware.
-
-If you want your build added, the probe + log procedure is in the discussion thread.
+If your CAFD version isn't in the catalogue, the probe + log procedure is in the discussion thread.
 
 ## Safety
 
