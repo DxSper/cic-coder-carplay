@@ -226,11 +226,22 @@ static int save_file(const char *path, const unsigned char *buf, long n)
 /* Nothing below logs while a sequence is running: a slow or removed stick must not
  * widen the window in which HMI and Signature do not match. */
 
+/* test-only: CIC_FAULT_AFTER=hmi makes the Signature write fail -> rollback (rc=4). */
+static int fault_inject(const struct block *b)
+{
+    const char *f = getenv("CIC_FAULT_AFTER");
+    return f && !strcmp(f, "hmi") && strstr(b->path, "Signature") != 0;
+}
+
 /* write + flush + close + read back, retried as a whole. 0 ok, -1 with b->err set */
 static int put_block(struct block *b, const unsigned char *data)
 {
     int t, fd, e;
     const char *step;
+    if (fault_inject(b)) {
+        snprintf(b->err, sizeof b->err, "write: injected fault (CIC_FAULT_AFTER)");
+        return -1;
+    }
     for (t = 0; t < BLOCK_TRIES; ++t) {
         if (t) usleep(50000);
         step = "open";
