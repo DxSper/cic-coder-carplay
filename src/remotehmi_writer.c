@@ -60,6 +60,7 @@
 #include <errno.h>
 #include <signal.h>
 #include <time.h>
+#include <dirent.h>
 #include <devctl.h>
 #include <sys/stat.h>
 #include <sys/types.h>
@@ -403,6 +404,32 @@ static void consume_markers(void)
 
 /* ================= state recognition ================= */
 
+/* Load the latest car backup (BACKUP/<epoch>/Cod_Master_HMI.car.bin + Signature.car.bin)
+ * as the recovery target. Returns 0 on success. */
+static int load_car_backup(struct blobset *s)
+{
+    char bdir[400], p[400], t[420];
+    DIR *d; struct dirent *de; struct stat st;
+    long best = -1, e;
+    snprintf(bdir, sizeof bdir, "%s/BACKUP", g_usb);
+    d = opendir(bdir);
+    if (!d) return -1;
+    while ((de = readdir(d))) {
+        e = strtol(de->d_name, 0, 10);
+        if (e <= 0) continue;
+        snprintf(t, sizeof t, "%s/%ld/Cod_Master_HMI.car.bin", bdir, e);
+        if (stat(t, &st) != 0) continue;
+        if (e > best) best = e;
+    }
+    closedir(d);
+    if (best < 0) return -1;
+    snprintf(p, sizeof p, "%s/%ld/Cod_Master_HMI.car.bin", bdir, best);
+    if (read_n(p, s->hmi, HMI_LEN)) return -1;
+    snprintf(p, sizeof p, "%s/%ld/Signature.car.bin", bdir, best);
+    if (read_n(p, s->sig, SIG_LEN)) return -1;
+    return 0;
+}
+
 static int load_set(const char *subdir, const char *kind, struct blobset *s)
 {
     char p[400];
@@ -484,16 +511,19 @@ int main(int argc, char **argv)
         lg("WARN: arguments non reconnus ou multiples -> DRY-RUN, aucune ecriture");
     lg("------------------------------------------------------------------");
 
-    /* ---- load stick artifacts (write-hmi computes its target, needs no blob) ---- */
-    if (!is_write_hmi) {
-        if (load_set("CFW", "orig", &orig)) { lg("ABORT: jeu orig indisponible, aucune ecriture."); return finish(RC_ERR); }
+    /* ---- load stick artifacts (write-hmi/write-signed compute their target) ---- */
+    if (!is_write_hmi && !is_write_signed) {
         if (is_revert) {
-            /* only used to recognise the car state; revert works without them */
+            /* recovery target = the latest car backup; CFW orig is the legacy fallback */
+            if (load_car_backup(&orig) != 0 && load_set("CFW", "orig", &orig) != 0) {
+                lg("ABORT: aucune sauvegarde ni jeu orig, restauration impossible.");
+                return finish(RC_ERR);
+            }
             if (!load_set("CFW", "mod", &sets[nsets])) ++nsets;
             if (!load_set("BACKUP/last_write", "mod", &sets[nsets])) ++nsets;
-        } else if (load_set("CFW", "mod", &mod)) {
-            lg("ABORT: jeu mod indisponible, aucune ecriture.");
-            return finish(RC_ERR);
+        } else {
+            if (load_set("CFW", "orig", &orig)) { lg("ABORT: jeu orig indisponible, aucune ecriture."); return finish(RC_ERR); }
+            if (load_set("CFW", "mod", &mod)) { lg("ABORT: jeu mod indisponible, aucune ecriture."); return finish(RC_ERR); }
         }
     }
 
@@ -625,6 +655,8 @@ int main(int argc, char **argv)
         mkdir(p, 0755);
         snprintf(p, sizeof p, "%s/BACKUP/last_write/Cod_Master_HMI.mod.bin", g_usb);
         if (save_file(p, mod648, HMI_LEN)) { lg("4. ABORT : copie BACKUP/last_write impossible. Aucune ecriture."); return finish(RC_ERR); }
+        snprintf(p, sizeof p, "%s/BACKUP/last_write/Signature.mod.bin", g_usb);
+        if (save_file(p, modsig, SIG_LEN)) { lg("4. ABORT : copie BACKUP/last_write (Signature) impossible. Aucune ecriture."); return finish(RC_ERR); }
 
         blk[0].want = blk[2].want = mod648;   /* HMI + mirror = first 120 of mod648 */
         blk[1].want = modsig;
