@@ -10,7 +10,7 @@ int main(void)
     int i;
     ncd_sign_132(T_NCD, sig);
     if (memcmp(sig, T_SIG, 132) == 0) {
-        printf("ok   ncd_sign matches the real car signature (132 bytes)\n");
+        printf("ok   ncd_sign matches the reference signature (132 bytes)\n");
     } else {
         for (i = 0; i < 132; i++)
             if (sig[i] != T_SIG[i]) { printf("FAIL first diff at %d: got 0x%02x want 0x%02x\n", i, sig[i], T_SIG[i]); break; }
