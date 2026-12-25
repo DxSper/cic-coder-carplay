@@ -437,7 +437,7 @@ int main(int argc, char **argv)
     static struct block blk[3];
     char p[400], bdir[320], logpath[320];
     const char *usb, *mode = "plan";
-    int i, rc, nmode = 0, is_armed = 0, is_write, is_revert;
+    int i, rc, nmode = 0, is_armed = 0, is_write, is_write_hmi, is_revert;
     int have_bak, have_mirror = 1, mirror_err = 0, orig_ok = 1, nsets = 0;
     long ts;
 
@@ -448,8 +448,9 @@ int main(int argc, char **argv)
         if (!strcmp(argv[i], "--arm")) is_armed = 1;
         else { mode = argv[i]; ++nmode; }
     }
-    is_write  = nmode == 1 && !strcmp(mode, "write");
-    is_revert = nmode == 1 && !strcmp(mode, "revert");
+    is_write     = nmode == 1 && !strcmp(mode, "write");
+    is_write_hmi = nmode == 1 && !strcmp(mode, "write-hmi");
+    is_revert    = nmode == 1 && !strcmp(mode, "revert");
 
     usb = getenv("CIC_USB_DIR");
     if (!usb || !usb[0]) usb = "/fs/usb0";
@@ -465,19 +466,21 @@ int main(int argc, char **argv)
     lg("==================================================================");
     lg("remotehmi_writer : voie A, jeu de coding pre-construit  (epoch=%ld)", ts);
     lg("mode=%s  arme=%s  USB=%s", mode, is_armed ? "OUI" : "NON", g_usb);
-    if (nmode > 1 || (nmode == 1 && !is_write && !is_revert && strcmp(mode, "plan")))
+    if (nmode > 1 || (nmode == 1 && !is_write && !is_write_hmi && !is_revert && strcmp(mode, "plan")))
         lg("WARN: arguments non reconnus ou multiples -> DRY-RUN, aucune ecriture");
     lg("------------------------------------------------------------------");
 
-    /* ---- load stick artifacts ---- */
-    if (load_set("CFW", "orig", &orig)) { lg("ABORT: jeu orig indisponible, aucune ecriture."); return finish(RC_ERR); }
-    if (is_revert) {
-        /* only used to recognise the car state; revert works without them */
-        if (!load_set("CFW", "mod", &sets[nsets])) ++nsets;
-        if (!load_set("BACKUP/last_write", "mod", &sets[nsets])) ++nsets;
-    } else if (load_set("CFW", "mod", &mod)) {
-        lg("ABORT: jeu mod indisponible, aucune ecriture.");
-        return finish(RC_ERR);
+    /* ---- load stick artifacts (write-hmi computes its target, needs no blob) ---- */
+    if (!is_write_hmi) {
+        if (load_set("CFW", "orig", &orig)) { lg("ABORT: jeu orig indisponible, aucune ecriture."); return finish(RC_ERR); }
+        if (is_revert) {
+            /* only used to recognise the car state; revert works without them */
+            if (!load_set("CFW", "mod", &sets[nsets])) ++nsets;
+            if (!load_set("BACKUP/last_write", "mod", &sets[nsets])) ++nsets;
+        } else if (load_set("CFW", "mod", &mod)) {
+            lg("ABORT: jeu mod indisponible, aucune ecriture.");
+            return finish(RC_ERR);
+        }
     }
 
     /* ---- read current car coding ---- */
@@ -514,11 +517,15 @@ int main(int argc, char **argv)
     if (!have_bak && !is_revert) { lg("ABORT: sauvegarde incomplete, aucune ecriture."); return finish(RC_ERR); }
 
     /* ---- compare the car with the known-good orig ---- */
-    if (memcmp(cur_hmi, orig.hmi, HMI_LEN) != 0) { orig_ok = 0; lg("3. HMI voiture != Cod_Master_HMI.orig.bin"); }
-    if (memcmp(cur_sig, orig.sig, SIG_LEN) != 0) { orig_ok = 0; lg("3. Signature voiture != Signature.orig.bin"); }
-    if (orig_ok) lg("3. verif orig : la voiture correspond au jeu de reference connu (OK)");
-    if (have_mirror && memcmp(cur_bak, cur_hmi, HMI_LEN) != 0)
-        lg("3. WARN: le miroir Cod_Backup differe de Cod_Master");
+    if (!is_write_hmi) {
+        if (memcmp(cur_hmi, orig.hmi, HMI_LEN) != 0) { orig_ok = 0; lg("3. HMI voiture != Cod_Master_HMI.orig.bin"); }
+        if (memcmp(cur_sig, orig.sig, SIG_LEN) != 0) { orig_ok = 0; lg("3. Signature voiture != Signature.orig.bin"); }
+        if (orig_ok) lg("3. verif orig : la voiture correspond au jeu de reference connu (OK)");
+        if (have_mirror && memcmp(cur_bak, cur_hmi, HMI_LEN) != 0)
+            lg("3. WARN: le miroir Cod_Backup differe de Cod_Master");
+    } else {
+        lg("3. write-hmi : pas de reference blob, la cible est calculee du bloc relu");
+    }
 
     /* Master and Signature are adjacent so the pair is mismatched as briefly as
      * possible; the mirror keeps its old content until the pair has been verified. */
@@ -527,6 +534,33 @@ int main(int argc, char **argv)
     blk[2].path = EEP_BACKUP; blk[2].name = "Cod_Backup/HMI"; blk[2].len = HMI_LEN; blk[2].snap = cur_bak;
     blk[0].present = blk[1].present = 1;
     blk[2].present = have_mirror;
+
+    /* ---- write-hmi (branch A, P1): computed target, HMI + mirror only, Signature intact ---- */
+    if (is_write_hmi) {
+        const char *build = getenv("CIC_HMIMAIN_BUILD");
+        const struct catalog_entry *ce = build && build[0] ? catalog_find(build) : 0;
+        unsigned char decl_target[HMI_LEN];
+        char verr[160];
+        if (!ce) { lg("ABORT: build %s absent du catalogue. Aucune ecriture.", build ? build : "(null)"); return finish(RC_MISMATCH); }
+        if (edit_set_validate(ce, verr, sizeof verr)) { lg("ABORT: edit-set invalide (%s). Aucune ecriture.", verr); return finish(RC_ERR); }
+        edit_set_apply(ce, cur_hmi, decl_target);
+        if (memcmp(cur_hmi, decl_target, HMI_LEN) == 0) { lg("4. DEJA CODE : aucune ecriture."); return finish(RC_DRYRUN); }
+        if (!is_armed) { lg("4. DRY-RUN (non arme) : ecrirait le HMI calcule, Signature INTACTE. Aucune ecriture. (--arm pour executer)"); return finish(RC_DRYRUN); }
+        snprintf(p, sizeof p, "%s/BACKUP/last_write", g_usb);
+        mkdir(p, 0755);
+        snprintf(p, sizeof p, "%s/BACKUP/last_write/Cod_Master_HMI.mod.bin", g_usb);
+        if (save_file(p, decl_target, HMI_LEN)) { lg("4. ABORT : copie BACKUP/last_write impossible. Aucune ecriture."); return finish(RC_ERR); }
+        blk[0].want = blk[2].want = decl_target;
+        blk[1].present = 0;
+        lg("4. ARME (write-hmi) : sequence d'ecriture, Signature INTACTE ...");
+        rc = run_sequence(blk, 3, 1);
+        if (rc == RC_OK) {
+            lg("5. ECRIT + RELU : HMI calcule en place, Signature INTACTE.");
+            lg("   Persistance NON prouvee ici : P1 = relire apres cycle de contact.");
+        }
+        consume_markers();
+        return finish(rc);
+    }
 
     /* ---- REVERT mode ---- */
     if (is_revert) {
