@@ -63,6 +63,7 @@
 #include <devctl.h>
 #include <sys/stat.h>
 #include <sys/types.h>
+#include "catalog.h"
 
 #define HMI_LEN 120
 #define SIG_LEN 132
@@ -576,6 +577,25 @@ int main(int argc, char **argv)
     /* ---- plan preview (both plan and pre-write) ---- */
     lg("4. PLAN : differences entre le jeu orig et le jeu mod");
     log_diff(&orig, &mod);
+
+    /* declarative plan: computed target from the read block, read-only */
+    {
+        const char *build = getenv("CIC_HMIMAIN_BUILD");
+        const struct catalog_entry *ce = build && build[0] ? catalog_find(build) : 0;
+        if (ce) {
+            unsigned char decl_target[HMI_LEN];
+            char verr[160];
+            int i, nd = 0;
+            if (edit_set_validate(ce, verr, sizeof verr) != 0)
+                lg("4. EDIT-SET invalide (%s) : aucune ecriture declarative", verr);
+            else {
+                edit_set_apply(ce, cur_hmi, decl_target);
+                for (i = 0; i < HMI_LEN; ++i)
+                    if (cur_hmi[i] != decl_target[i]) { lg("     HMI[%d] 0x%02X -> 0x%02X", i, cur_hmi[i], decl_target[i]); ++nd; }
+                lg("4. EDIT-SET plan (build %s) : %d octet(s) different(s) sur %d", build, nd, HMI_LEN);
+            }
+        }
+    }
 
     /* ---- leftover of an interrupted write (power cut, kill): never exit quietly ---- */
     if (!orig_ok && !same_set(cur_hmi, cur_sig, &mod) &&

@@ -6,15 +6,6 @@
 
 enum verdict { VERDICT_INCOMPATIBLE = 0, VERDICT_COMPATIBLE = 1, VERDICT_DEJA_CODE = 2 };
 
-static const struct catalog_entry *catalog_find(const char *build)
-{
-    int i;
-    if (build == 0) return 0;
-    for (i = 0; i < N_CATALOG; i++)
-        if (strcmp(CATALOG[i].build, build) == 0) return &CATALOG[i];
-    return 0;
-}
-
 /*
  * Fail-closed gate: VERDICT_COMPATIBLE needs every prerequisite. The three boolean
  * prerequisites are the result of separate checks (witnesses from the PSdzData

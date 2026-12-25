@@ -1,6 +1,7 @@
 #ifndef DX_CATALOG_H
 #define DX_CATALOG_H
 #include "edit_set.h"
+#include <string.h>
 
 /*
  * CIC HIGH CarPlay coding: the five parameters, set to aktiv.
@@ -26,4 +27,13 @@ static const struct catalog_entry CATALOG[] = {
       (int)(sizeof EDITS_1123S / sizeof EDITS_1123S[0]) },
 };
 #define N_CATALOG ((int)(sizeof CATALOG / sizeof CATALOG[0]))
+
+static const struct catalog_entry *catalog_find(const char *build)
+{
+    int i;
+    if (build == 0) return 0;
+    for (i = 0; i < N_CATALOG; i++)
+        if (strcmp(CATALOG[i].build, build) == 0) return &CATALOG[i];
+    return 0;
+}
 #endif
