@@ -400,8 +400,16 @@ int main(int argc,char**argv){
     for(int k=0;(rc=lmgrRegisterDisplayable(cid,w,h,0))!=0;k++,cid++){ L("Register cid=%d: %d\n",cid,rc); if(k==7){ lmgrComponentDisconnect(); return 1; } }
     if(lmgrGetVfb(cid,vfb)!=0){ L("GetVfb fail\n"); lmgrUnregisterDisplayable(cid); lmgrComponentDisconnect(); return 1; }
     collect(dev,vfb,w,h);
-    if(!g_n){ L("no surface\n"); lmgrUnregisterDisplayable(cid); lmgrComponentDisconnect(); return 1; }
-    w=g_w[0]; h=g_h[0];
+    if(!g_n){
+        if(getenv("DXMENU_HEADLESS")){
+            L("no surface (DXMENU_HEADLESS) : suite sans dessin\n");
+            w = 800; h = 480;
+        } else {
+            L("no surface\n"); lmgrUnregisterDisplayable(cid); lmgrComponentDisconnect(); return 1;
+        }
+    } else {
+        w=g_w[0]; h=g_h[0];
+    }
 
     enum { S_MENU, S_CONFIRM, S_WRITING, S_DONE } st = S_MENU;
     enum { R_APPLY=NOPT, R_RESTORE, R_REMOVE, R_CANCEL };
