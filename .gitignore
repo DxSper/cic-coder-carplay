@@ -1,0 +1,25 @@
+# private or car-specific: never commit
+*.pk8
+*.p7b
+*.pem
+Cod_Master_HMI*.bin
+Cod_Backup_HMI*.bin
+Signature*.bin
+*.marker
+MFI/
+private/
+key/BACKUP/*
+!key/BACKUP/.gitkeep
+CODINGMENU.TXT
+DXMENU.TXT
+CPLINSTALL.TXT
+# BMW firmware files
+HmiMain*
+libgf.so*
+libproject_*.so
+# build output
+out/
+__pycache__/
+
+# local draft, not published
+ANNOUNCE-DRAFT.md
