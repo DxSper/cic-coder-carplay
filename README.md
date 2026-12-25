@@ -40,6 +40,10 @@ Two things are **never** committed, because they belong to one car or hold a pri
 
 ## Build
 
+Prebuilt SH4 binaries ship in the [latest release](../../releases/latest)
+(`cic-coder-carplay-bin-*.zip`, with `SHA256SUMS`), so building is optional — do it to audit or
+rebuild from source. To compile yourself:
+
 ```sh
 CIC_LIBS=/path/to/your/cic/libs tools/build.sh
 ```
