@@ -115,6 +115,8 @@ If you want your build added, the probe + log procedure is in the discussion thr
 
 ## Licences and credits
 
+- This project's own code: [PolyForm Noncommercial 1.0.0](LICENSE.md) -- free to use, modify and
+  share, **not to sell**. Third-party components in `key/` keep their own licences ([NOTICE.md](NOTICE.md)).
 - CarPlay (`key/CPL`, `key/CPLSET`, `key/ICONS`, `key/carplay`): version 2027.1.43 from
   [FullBashes/bmw-cic-mmi](https://github.com/FullBashes/bmw-cic-mmi), based on
   [wdijahah/bmw-cic-mmi](https://github.com/wdijahah/bmw-cic-mmi). GPL-3.0 except for the
