@@ -47,6 +47,11 @@ static const struct witness_entry WITNESSES_1123S[] = {
     { "SVS",              3, 0x40, 2, { 0x00, 0x40 } },
 };
 
+/* Last 8 bytes of the signed data: CAFD ID block @0x340000, fixed per build. */
+static const unsigned char CAFD_HEADER_1123S[8] = {
+    0x05, 0x00, 0x00, 0x00, 0xF9, 0x07, 0x06, 0x3B,
+};
+
 static const struct catalog_entry CATALOG[] = {
     { "B1107-501-1123S", "M15361A/M11232A", "voiture", EDITS_1123S,
       (int)(sizeof EDITS_1123S / sizeof EDITS_1123S[0]),
