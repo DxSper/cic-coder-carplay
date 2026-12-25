@@ -95,6 +95,9 @@ navigated, and nothing is written. The writer also refuses unless the car's curr
 matches the expected reference.
 
 - **Confirmed:** `B1107-501-1123S` (F30).
+- **Community reports:** an F11 runs CarPlay with **no coding** (factory settings). Builds in the
+  same line as `1123S` (e.g. `B1107-501-1123L`, Build 32) are being mapped. On the oldest `09`
+  firmware the USB driver can hang and needs a power-cycle; newer C1A builds recover themselves.
 - **Other F-series CIC HIGH builds:** same approach; each build needs its knob addresses mapped
   and verified first.
 - **E-series CIC HIGH:** plausible but **unverified** — the coding write path may differ from
