@@ -27,5 +27,26 @@ int main(void)
             printf("ok   re-sign after edit (prefix 00000020, differs from original)\n");
         else { printf("FAIL re-sign: prefix %02x%02x%02x%02x, differs=%d\n", nsig[0], nsig[1], nsig[2], nsig[3], memcmp(nsig, T_SIG, 132) != 0); return 1; }
     }
+    {
+        unsigned char blk[5][NCD_BLK_MAX], hmi[120], hdr[8], out[648];
+        int i;
+        memcpy(hmi, T_NCD, 120);
+        memcpy(hdr, T_NCD + 640, 8);
+        for (i = 0; i < 5; i++) memset(blk[i], 0, NCD_BLK_MAX);
+        memcpy(blk[0], T_NCD + 240, 120);   /* group@0x300200, swapped */
+        memcpy(blk[1], T_NCD + 120, 120);   /* group@0x300100 */
+        memcpy(blk[2], T_NCD + 360, 80);    /* group@0x300300 */
+        memcpy(blk[3], T_NCD + 540, 100);   /* group@0x300500, swapped */
+        memcpy(blk[4], T_NCD + 440, 100);   /* group@0x300400 */
+        if (ncd_reconstruct(hmi, blk, hdr, T_SIG, out) == 0 && memcmp(out, T_NCD, 648) == 0)
+            printf("ok   reconstruct finds the order from shuffled blocks\n");
+        else { printf("FAIL reconstruct shuffled blocks\n"); return 1; }
+        {
+            unsigned char bad[132]; memcpy(bad, T_SIG, 132); bad[5] ^= 0xFF;
+            if (ncd_reconstruct(hmi, blk, hdr, bad, out) != 0)
+                printf("ok   reconstruct refuses a non-matching signature\n");
+            else { printf("FAIL reconstruct accepted bad sig\n"); return 1; }
+        }
+    }
     return 0;
 }

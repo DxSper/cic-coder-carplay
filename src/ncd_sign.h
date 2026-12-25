@@ -269,4 +269,32 @@ static void ncd_apply_and_sign(const unsigned char *ncd648, const struct catalog
     ncd_sign_132(out648, sig132);
 }
 
+/* Reconstruct the 648 signed bytes from the 6 coding blocks + the 8-byte header.
+ * The two 120-byte blocks and the two 100-byte blocks are order-ambiguous in the
+ * /dev/eeprom directory view; the 4 permutations are tried and the one whose
+ * signature matches sig wins (which also proves the key is 000003FC). 0 = found. */
+#define NCD_BLK_MAX 120
+static int ncd_reconstruct(const unsigned char *hmi120,
+                           unsigned char blk[5][NCD_BLK_MAX],
+                           const unsigned char *hdr8,
+                           const unsigned char *sig132,
+                           unsigned char *out648)
+{
+    static const int perm[4][5] = {
+        { 0, 1, 2, 3, 4 }, { 1, 0, 2, 3, 4 }, { 0, 1, 2, 4, 3 }, { 1, 0, 2, 4, 3 }
+    };
+    static const int blen[5] = { 120, 120, 80, 100, 100 };
+    int p, i, o;
+    unsigned char cand[648], s[132];
+    for (p = 0; p < 4; p++) {
+        o = 0;
+        memcpy(cand + o, hmi120, 120); o += 120;
+        for (i = 0; i < 5; i++) { memcpy(cand + o, blk[perm[p][i]], blen[perm[p][i]]); o += blen[perm[p][i]]; }
+        memcpy(cand + o, hdr8, 8); o += 8;
+        ncd_sign_132(cand, s);
+        if (memcmp(s, sig132, 132) == 0) { memcpy(out648, cand, 648); return 0; }
+    }
+    return -1;
+}
+
 #endif

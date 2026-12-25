@@ -65,6 +65,7 @@
 #include <sys/types.h>
 #include "catalog.h"
 #include "verdict.h"
+#include "ncd_sign.h"
 
 #define HMI_LEN 120
 #define SIG_LEN 132
@@ -101,6 +102,17 @@ struct block {
 };
 
 struct blobset { unsigned char hmi[HMI_LEN], sig[SIG_LEN]; };
+
+/* 5 non-HMI signed blocks for the write-signed re-sign; the 120/120 and 100/100
+ * order is resolved by ncd_reconstruct (signature match), not by this table. */
+static const char *NCD_BLK_PATH[5] = {
+    "/dev/eeprom/Coding/Cod_Master/Audio_System",
+    "/dev/eeprom/Coding/Cod_Master/ExBox",
+    "/dev/eeprom/Coding/Cod_Master/Telefon_Telematik_Online",
+    "/dev/eeprom/Coding/Cod_Master/APIX",
+    "/dev/eeprom/Coding/Cod_Master/System_Adjustment",
+};
+static const long NCD_BLK_LEN[5] = { 120, 120, 80, 100, 100 };
 
 static FILE *g_log = NULL;
 static char  g_usb[256];
@@ -438,7 +450,7 @@ int main(int argc, char **argv)
     static struct block blk[3];
     char p[400], bdir[320], logpath[320];
     const char *usb, *mode = "plan";
-    int i, rc, nmode = 0, is_armed = 0, is_write, is_write_hmi, is_revert;
+    int i, rc, nmode = 0, is_armed = 0, is_write, is_write_hmi, is_write_signed, is_revert;
     int have_bak, have_mirror = 1, mirror_err = 0, orig_ok = 1, nsets = 0;
     long ts;
 
@@ -449,9 +461,10 @@ int main(int argc, char **argv)
         if (!strcmp(argv[i], "--arm")) is_armed = 1;
         else { mode = argv[i]; ++nmode; }
     }
-    is_write     = nmode == 1 && !strcmp(mode, "write");
-    is_write_hmi = nmode == 1 && !strcmp(mode, "write-hmi");
-    is_revert    = nmode == 1 && !strcmp(mode, "revert");
+    is_write       = nmode == 1 && !strcmp(mode, "write");
+    is_write_hmi   = nmode == 1 && !strcmp(mode, "write-hmi");
+    is_write_signed= nmode == 1 && !strcmp(mode, "write-signed");
+    is_revert      = nmode == 1 && !strcmp(mode, "revert");
 
     usb = getenv("CIC_USB_DIR");
     if (!usb || !usb[0]) usb = "/fs/usb0";
@@ -467,7 +480,7 @@ int main(int argc, char **argv)
     lg("==================================================================");
     lg("remotehmi_writer : voie A, jeu de coding pre-construit  (epoch=%ld)", ts);
     lg("mode=%s  arme=%s  USB=%s", mode, is_armed ? "OUI" : "NON", g_usb);
-    if (nmode > 1 || (nmode == 1 && !is_write && !is_write_hmi && !is_revert && strcmp(mode, "plan")))
+    if (nmode > 1 || (nmode == 1 && !is_write && !is_write_hmi && !is_write_signed && !is_revert && strcmp(mode, "plan")))
         lg("WARN: arguments non reconnus ou multiples -> DRY-RUN, aucune ecriture");
     lg("------------------------------------------------------------------");
 
@@ -567,6 +580,60 @@ int main(int argc, char **argv)
         if (rc == RC_OK) {
             lg("5. ECRIT + RELU : HMI calcule en place, Signature INTACTE.");
             lg("   Persistance NON prouvee ici : P1 = relire apres cycle de contact.");
+        }
+        consume_markers();
+        return finish(rc);
+    }
+
+    /* ---- write-signed (branch B): read the full 648, apply the edit-set, re-sign
+     * with 000003FC, write HMI + Signature + mirror. Verdict-gated like write-hmi. */
+    if (is_write_signed) {
+        const char *build = getenv("CIC_HMIMAIN_BUILD");
+        const struct catalog_entry *ce;
+        unsigned char decl_target[HMI_LEN], ncd648[648], mod648[648], modsig[SIG_LEN];
+        unsigned char ncd_blk[5][NCD_BLK_MAX];
+        char vreason[160];
+        enum verdict v;
+        int i;
+
+        v = verdict_gate(build, cur_hmi, cur_sig, g_usb, decl_target, vreason, sizeof vreason);
+        lg("4. verdict : %s", vreason);
+        if (v == VERDICT_INCOMPATIBLE) { lg("ABORT: verdict NON VERT (%s). Aucune ecriture.", vreason); return finish(RC_MISMATCH); }
+        if (v == VERDICT_DEJA_CODE) { lg("4. DEJA CODE : saut a l'installation. Aucune ecriture."); return finish(RC_DRYRUN); }
+
+        memset(ncd_blk, 0, sizeof ncd_blk);
+        for (i = 0; i < 5; i++) {
+            if (read_n(NCD_BLK_PATH[i], ncd_blk[i], NCD_BLK_LEN[i])) {
+                lg("ABORT: lecture %s impossible (%s). Aucune ecriture.", NCD_BLK_PATH[i], strerror(errno));
+                return finish(RC_ERR);
+            }
+        }
+        if (ncd_reconstruct(cur_hmi, ncd_blk, CAFD_HEADER_1123S, cur_sig, ncd648)) {
+            lg("ABORT: reconstruction des 648 octets impossible (cle differente ou coding modifie). Aucune ecriture.");
+            return finish(RC_MISMATCH);
+        }
+        lg("4. 648 octets signes reconstruits (ordre prouve par la Signature).");
+
+        ce = catalog_find(build);
+        ncd_apply_and_sign(ncd648, ce, mod648, modsig);
+        lg("4. edit-set applique + Signature recalculee (prefixe %02X%02X%02X%02X).",
+           modsig[0], modsig[1], modsig[2], modsig[3]);
+
+        if (!is_armed) { lg("4. DRY-RUN (non arme) : ecrirait le HMI modifie + Signature recalculee. (--arm pour executer)"); return finish(RC_DRYRUN); }
+
+        snprintf(p, sizeof p, "%s/BACKUP/last_write", g_usb);
+        mkdir(p, 0755);
+        snprintf(p, sizeof p, "%s/BACKUP/last_write/Cod_Master_HMI.mod.bin", g_usb);
+        if (save_file(p, mod648, HMI_LEN)) { lg("4. ABORT : copie BACKUP/last_write impossible. Aucune ecriture."); return finish(RC_ERR); }
+
+        blk[0].want = blk[2].want = mod648;   /* HMI + mirror = first 120 of mod648 */
+        blk[1].want = modsig;
+        blk[1].present = 1;
+        lg("4. ARME (write-signed) : sequence d'ecriture, Signature recalculee ...");
+        rc = run_sequence(blk, 3, 1);
+        if (rc == RC_OK) {
+            lg("5. ECRIT + RELU : HMI modifie + Signature recalculee en place.");
+            lg("   Persistance NON prouvee ici : relire apres cycle de contact complet (10 min).");
         }
         consume_markers();
         return finish(rc);
