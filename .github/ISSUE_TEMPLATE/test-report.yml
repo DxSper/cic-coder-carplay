@@ -19,8 +19,6 @@ body:
           required: true
         - label: The stick is FAT32 (exFAT and NTFS are not mounted by the head unit)
           required: true
-        - label: Ignition was on and nothing was unplugged during the run
-          required: true
         - label: I checked my report and attachments for private data
           required: true
 
@@ -29,11 +27,14 @@ body:
     attributes:
       label: What happened
       options:
-        - Refused, nothing written
+        - Navigation only — selected NO, then CANCEL
+        - Menu reported a refusal
+        - Coding reported success, persistence not checked
         - Compatible, coded, still in place after an ignition cycle
         - Coded but did not survive the ignition cycle
         - Menu never appeared
         - Menu appeared but the knob did nothing
+        - Menu appeared but only one control worked
         - Something else (describe below)
     validations:
       required: true
@@ -93,8 +94,11 @@ body:
     attributes:
       label: Did the knob work?
       options:
-        - "Yes"
-        - "No"
+        - Both rotation and press worked
+        - Rotation only
+        - Press only
+        - Neither worked
+        - Not tested
         - Not applicable
     validations:
       required: true
@@ -103,4 +107,4 @@ body:
     id: notes
     attributes:
       label: Anything else
-      description: Other symptoms, screenshots, what you had done to the unit before
+      description: Mention any power interruption or USB removal, and the last screen you saw. No need to retry.

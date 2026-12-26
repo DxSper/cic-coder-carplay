@@ -25,8 +25,9 @@ No coding attempt is needed.
 
 ## Catalogue — 74 CAFD versions
 
-All 74 share the same coding (6 parameters, verified per version against the PSdzData CAFD
-dictionary). Keyed by the CAFD version `CAFD_000000F9_<V>`.
+All 74 catalogue entries define the same six settings, checked against the
+PSdzData CAFD dictionary. Real captures cover **2 of the 11 layouts**.
+The catalogue key is the version in `CAFD_000000F9_<V>`.
 
 **`006_*` (27)**
 

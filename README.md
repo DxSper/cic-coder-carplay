@@ -14,15 +14,22 @@ the release assets, not the source code ZIP. Extract it onto a FAT32 drive.
 You should see `copie_scr.sh` without opening a folder. Back up the drive
 before formatting it.
 
-**2. Check the controls.** Park, keep the ignition on and wait for the CIC
+**2. Check the controls.** The first press opens a confirmation. For this
+test, leave **NO, GO BACK** selected. Never select **YES, WRITE**.
+
+Park, keep the ignition on and wait for the CIC
 main menu. Insert the USB stick. Once the controller is detected, turn the
-knob to **APPLY CODING AND INSTALL CARPLAY** and press once. That opens
-the screen below. If the menu refuses or the highlight won't move, stop there.
+knob to **APPLY CODING AND INSTALL CARPLAY** and press once.
+If the menu refuses or the highlight won't move, stop there.
 
 ![The confirmation screen starts on NO, GO BACK](docs/images/cic-confirm.png)
 
 **3. Leave NO selected.** Press once to go back, then scroll to **CANCEL**
 and press again. That's all we need for a navigation test.
+
+On the bench, v0.2.2 sometimes left **CANCELLED** on screen or distorted
+the BMW menu text. If that happens after cancellation, press **MENU** once
+and report what you see. Don't repeat the test to collect logs.
 
 Both images were rendered from the v0.2.2 menu using simulated car data.
 **CAR NOW** shows the current values, not the requested ones.
