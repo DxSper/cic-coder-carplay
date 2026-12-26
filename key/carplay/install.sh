@@ -87,7 +87,10 @@ if [ "$CPL_FAILED" = 1 ]; then
     echo "STOPPED_ON_AN_ERROR"
     exit 82
 fi
-if [ "$CHANGED" = 1 ]; then
+if [ "${CIC_DEFER_REBOOT:-0}" = 1 ]; then
+    echo "CARPLAY_COMPLETE_RESTART_DEFERRED changed=$CHANGED"
+    prog "100 CARPLAY DONE - KEEP USB CONNECTED"
+elif [ "$CHANGED" = 1 ]; then
     echo "INSTALLED_REBOOTING"
     prog "100 DONE - THE CIC RESTARTS NOW"
     sleep 4

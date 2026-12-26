@@ -33,8 +33,9 @@
 struct ent { char path[112]; unsigned char d[616], dd[616]; int len, dlen, dir, used, dur; }; /* dd/dur = contenu durable */
 static struct fs { struct ent e[NF]; } F;
 static struct { int used, e; long pos; } FD[32];
-enum { NONE, KILL, POWER, KILLMID, POWERMID, ERR1, ERR3, NOSTICK, NOEEP, FULL, SHORT1, SHORT3, LASTK = SHORT3 };
-static const char *FN[] = { "-", "tue", "courant coupe", "tue en plein write", "courant coupe en plein write", "1 erreur EIO", "3 erreurs EIO", "cle retiree", "EEPROM en panne", "cle pleine", "1 transfert partiel", "3 transferts partiels" };
+enum { NONE, KILL, POWER, KILLMID, POWERMID, ERR1, ERR3, NOSTICK, NOEEP, FULL, SHORT1, SHORT3, BAD1, BADALL, NOFLUSH, LASTK = NOFLUSH };
+static const char *FN[] = { "-", "tue", "courant coupe", "tue en plein write", "courant coupe en plein write", "1 erreur EIO", "3 erreurs EIO", "cle retiree", "EEPROM en panne", "cle pleine", "1 transfert partiel", "3 transferts partiels", "1 ecriture EEPROM fausse sans erreur", "ecritures EEPROM fausses sans erreur", "flush mort" };
+static int wrong; /* l'ecriture EEPROM en cours reussit mais un octet est faux */
 static int sh; /* le transfert en cours est coupe au tiers */
 static int f_kind, f_at, nop, last_write_op, hit; static char hit_op[180]; static long now_t;
 static void *dead[5]; static char out[16384]; static int outn;
@@ -50,7 +51,7 @@ static void die(int power) {
     __builtin_longjmp(dead, 1); }
 /* 1 = cet appel doit echouer */
 static int op(const char *name, const char *p, int e, const void *b, long n) {
-    int k = nop++, bad = 0; sh = 0;
+    int k = nop++, bad = 0; sh = wrong = 0;
     if (f_kind == NONE || k < f_at) return 0;
     if (f_kind <= POWERMID) {
         if (k != f_at) return 0;
@@ -60,6 +61,8 @@ static int op(const char *name, const char *p, int e, const void *b, long n) {
               if (f_kind == POWERMID) { memcpy(F.e[e].dd, b, m); if (F.e[e].dlen < m) F.e[e].dlen = m; F.e[e].dur = 1; } } }
         die(f_kind == POWER || f_kind == POWERMID); }
     if (f_kind == SHORT1 || f_kind == SHORT3) { if (k < f_at + (f_kind == SHORT1 ? 1 : 3) && (b || !strcmp(name, "read"))) { if (!hit) snprintf(hit_op, sizeof hit_op, "%s %s", name, p); hit = sh = 1; } return 0; }
+    if (f_kind == BAD1 || f_kind == BADALL) { if ((k == f_at || f_kind == BADALL) && b && is_eep(p)) { if (!hit) snprintf(hit_op, sizeof hit_op, "%s %s", name, p); hit = wrong = 1; } return 0; }
+    if (f_kind == NOFLUSH) { if (!strcmp(name, "flush")) { if (!hit) snprintf(hit_op, sizeof hit_op, "%s %s", name, p); hit = 1; return 1; } return 0; }
     if (f_kind == FULL) { if (b && !is_eep(p)) { if (!hit) snprintf(hit_op, sizeof hit_op, "%s %s", name, p); hit = 1; errno = ENOSPC; return 1; } return 0; }
     if (f_kind == ERR1) bad = k == f_at; else if (f_kind == ERR3) bad = k < f_at + 3;
     else if (f_kind == NOSTICK) bad = !is_eep(p); else if (f_kind == NOEEP) bad = is_eep(p);
@@ -76,7 +79,7 @@ static int s_open(const char *p, int fl, ...) {
 static int s_close(int fd) { int b = op("close", P(fd), 0, 0, 0); FD[fd].used = 0; return b ? -1 : 0; }
 static long s_read(int fd, void *b, size_t n) { struct ent *x = &F.e[FD[fd].e]; long k = x->len - FD[fd].pos; if (op("read", x->path, 0, 0, 0)) return -1; if (k > (long)n) k = (long)n; if (k < 0) k = 0; if (sh) k = (k + 2) / 3; memcpy(b, x->d + FD[fd].pos, k); FD[fd].pos += k; return k; }
 static long s_write(int fd, const void *b, size_t n) { struct ent *x = &F.e[FD[fd].e]; long o = is_eep(x->path) ? 0 : FD[fd].pos;
-    if (op("write", x->path, FD[fd].e, b, (long)n)) return -1; if (sh) n = (n + 2) / 3; memcpy(x->d + o, b, n); if (x->len < o + (long)n) x->len = (int)(o + n); FD[fd].pos = o + (long)n; return (long)n; }
+    if (op("write", x->path, FD[fd].e, b, (long)n)) return -1; if (sh) n = (n + 2) / 3; memcpy(x->d + o, b, n); if (wrong) x->d[o + n / 2] ^= 0x5A; if (x->len < o + (long)n) x->len = (int)(o + n); FD[fd].pos = o + (long)n; return (long)n; }
 static void sync_e(struct ent *x) { memcpy(x->dd, x->d, 616); x->dlen = x->len; x->dur = 1; }
 static int s_fsync(int fd) { if (op("fsync", P(fd), 0, 0, 0)) return -1; sync_e(&F.e[FD[fd].e]); return 0; }
 static int s_devctl(int fd) { if (op("flush", P(fd), 0, 0, 0)) return EIO; sync_e(&F.e[FD[fd].e]); return 0; }
@@ -152,6 +155,10 @@ static int run(char m, int kind, int at) {
     memset(FD, 0, sizeof FD); memset(g_usb, 0, sizeof g_usb); g_log = 0; outn = 0; out[0] = 0; nop = 0; hit = 0; f_kind = kind; f_at = at; runs++;
     if (__builtin_setjmp(dead)) return -1;
     rc = writer_main(3, a); return rc; }
+/* un octet ni d'origine ni code : le writer refuse alors toute restauration (limite connue, comptee a part) */
+static long limits;
+static int garbage(void) { const unsigned char *h = F.e[find(EEP_MASTER)].d, *g = F.e[find(EEP_SIG)].d; int i;
+    for (i = 0; i < 120; i++) if (h[i] != CAR->o[i] && h[i] != CAR->c[i]) return 1; for (i = 0; i < 132; i++) if (g[i] != CAR->os[i] && g[i] != CAR->cs[i]) return 1; return 0; }
 /* ---------- violations, une ligne par famille ---------- */
 #define NV 400
 static struct { char key[200], ex[400]; long n; } V[NV]; static int nv;
@@ -176,11 +183,12 @@ static void explore(const char *pre, char m, int clock_reset) {
         int rc, st; long t1; char hop[180];
         F = s0; now_t = 5000; rc = run(m, kind, at); if (!hit) continue; snprintf(hop, sizeof hop, "%s", hit_op); st = state_(0);
         if (!truth(m, rc, before, why)) { snprintf(key, 200, "[%s] %s", FN[kind], why); viol(key, "%s%c, panne au point %d (%s)", pre, m, at, hop); }
+        if (at == 0 && (kind == NOFLUSH || kind == FULL) && (st != before || rc == 5)) { snprintf(key, 200, "[%s des le depart] la voiture a ete touchee : rc=%d", FN[kind], rc); viol(key, "%s%c -> %s", pre, m, lab(st)); }
         s1 = F; t1 = clock_reset ? 10 : 6000;
         for (t = 0; t < 5; t++) { int r = 0, b = 0; F = s1; now_t = t1;
             for (q = tails[t]; *q; q++, now_t += 60) { b = state_(0); r = run(*q, NONE, 0);
                 if (!truth(*q, r, b, why)) { snprintf(key, 200, "[reprise] %s", why); viol(key, "%s%c + %s au point %d (%s) -> %s, puis %s%s", pre, m, FN[kind], at, hop, lab(st), tails[t], clock_reset ? " (horloge repartie)" : ""); } }
-            if (state_(0) != ORIG) { snprintf(key, 200, "[final] apres %s, revert ne restaure pas : rc=%d", m == 'W' ? "panne au codage" : "panne au revert", r);
+            if (r == 2 && garbage()) limits++; else if (state_(0) != ORIG) { snprintf(key, 200, "[final] apres %s, revert ne restaure pas : rc=%d", m == 'W' ? "panne au codage" : "panne au revert", r);
                 viol(key, "%s%c + %s au point %d (%s) -> %s, puis %s -> %s%s", pre, m, FN[kind], at, hop, lab(st), tails[t], lab(state_(0)), clock_reset ? " (horloge repartie)" : ""); } } } }
 static void plain(const char *seq, int step) { const char *q; char why[200], key[200]; int b, rc = 0;
     stick_new(); car_load(CAR); now_t = 100000; for (q = seq; *q; q++, now_t += step) { b = state_(0); rc = run(*q, NONE, 0); if (!truth(*q, rc, b, why)) { snprintf(key, 200, "[sans panne] %s", why); viol(key, "sequence %s, horloge %+d s", seq, step); } }
@@ -191,6 +199,23 @@ static void two_cars(long ta, long tb) { char why[200], key[200]; int rc, b;
     if (!truth('R', rc, b, why) || state_(0) != ORIG) { snprintf(key, 200, "[deux voitures, meme cle] revert de la voiture B : rc=%d", rc);
         viol(key, "sauvegarde A a t=%ld, B a t=%ld ; B finit en %s%s", ta, tb, lab(state_(0)), blk(EEP_MASTER, A.o, A.c, 120, 0) == 0 ? " = CODAGE DE LA VOITURE A" : ""); }
     CAR = &A; }
+/* ---------- etats que le revert doit refuser sans rien ecrire ---------- */
+static void setb(const char *p, const void *d, int n) { put(p, d, n); }
+static void must_refuse(const char *what) { char key[200]; int b = state_(0), rc; static struct fs s; s = F; rc = run('R', NONE, 0);
+    if (rc != 2 || memcmp(F.e[find(EEP_MASTER)].d, s.e[find(EEP_MASTER)].d, 120) || memcmp(F.e[find(EEP_SIG)].d, s.e[find(EEP_SIG)].d, 132) || memcmp(F.e[find(EEP_BACKUP)].d, s.e[find(EEP_BACKUP)].d, 120)) {
+        snprintf(key, 200, "[refus attendu] %s : rc=%d", what, rc); viol(key, "%s -> %s", lab(b), lab(state_(0))); } }
+static void refusals(void) { struct car C; unsigned char h[120], g[132]; int i;
+    /* deux origines signees differentes, meme cible : impossible de savoir laquelle rendre */
+    stick_new(); CAR = &A; car_load(&A); now_t = 1000; run('W', NONE, 0);
+    C = A; for (i = 0; i < 120; i++) if (A.o[i] != A.c[i]) { C.o[i] = A.o[i] ^ ((A.o[i] ^ A.c[i]) & -(A.o[i] ^ A.c[i])); if (memcmp(C.o, A.c, 120)) break; C.o[i] = A.o[i]; }
+    ncd_sign_132(C.o, C.os); setb(EEP_MASTER, C.o, 120); setb(EEP_BACKUP, C.o, 120); setb(EEP_SIG, C.os, 132); now_t = 2000;
+    if (run('W', NONE, 0) == 0 && state_(0) == CODE) { now_t = 3000; must_refuse("deux origines possibles"); } else viol("SIM : deux origines non construit", "%s", lab(state_(0)));
+    /* voiture recodee ailleurs apres notre codage : HMI inconnu, signature valide */
+    stick_new(); car_load(&A); now_t = 1000; run('W', NONE, 0); C = A; C.c[100] ^= 0x21; ncd_sign_132(C.c, C.cs);
+    setb(EEP_MASTER, C.c, 120); setb(EEP_BACKUP, C.c, 120); setb(EEP_SIG, C.cs, 132); now_t = 2000; must_refuse("voiture recodee ailleurs");
+    /* HMI inconnu sous notre signature, puis signature inconnue sous notre HMI */
+    setb(EEP_SIG, A.cs, 132); must_refuse("HMI inconnu"); setb(EEP_MASTER, A.c, 120); setb(EEP_BACKUP, A.c, 120); setb(EEP_SIG, C.cs, 132); must_refuse("Signature inconnue");
+    (void)h; (void)g; }
 /* ---------- pannes enchainees : largeur d'abord sur les etats DISTINCTS (cle + EEPROM) ---------- */
 #define HN (1 << 20)
 static unsigned long long HS[HN];
@@ -217,7 +242,7 @@ static long deep(int depth, int old, int shard, int nsh) {
                 if (seen(0)) continue; uniq++; s1 = F;
                 for (t = 0; t < 2; t++) { int r = 0, b; F = s1; now_t = 100000;
                     for (q = tails[t]; *q; q++, now_t += 60) { b = state_(0); r = run(*q, NONE, 0); if (!truth(*q, r, b, why)) { snprintf(key, 200, "[reprise, %d pannes%s] %s", lv, old ? ", vieille cle" : "", why); viol(key, "%s ; puis %s", how, tails[t]); } }
-                    if (state_(0) != ORIG) { int z = state_(0); F = s1; snprintf(key, 200, "[final, %d pannes%s] %s ne restaure pas : rc=%d", lv, old ? ", vieille cle" : "", tails[t], r); viol(key, "%s -> %s ; puis %s -> %s", how, lab(state_(0)), tails[t], lab(z)); } }
+                    if (r == 2 && garbage()) limits++; else if (state_(0) != ORIG) { int z = state_(0); F = s1; snprintf(key, 200, "[final, %d pannes%s] %s ne restaure pas : rc=%d", lv, old ? ", vieille cle" : "", tails[t], r); viol(key, "%s -> %s ; puis %s -> %s", how, lab(state_(0)), tails[t], lab(z)); } }
                 if (lv < depth) { if (nn == cap) nxt = realloc(nxt, (cap *= 2) * sizeof *nxt); nxt[nn].f = s1; snprintf(nxt[nn].how, 300, "%s", how); nn++; } } } }
         free(cur); cur = nxt; nc = nn; }
     free(cur); return uniq; }
@@ -246,6 +271,7 @@ int main(int ac, char **av) {
     /* toutes les suites de 1 a 6 lancements, horloge avant / figee / arriere */
     if (ac > 1) { int d = atoi(av[1]), sd = ac > 3 ? atoi(av[2]) : 0, ns = ac > 3 ? atoi(av[3]) : 1; long u = deep(d, 0, sd, ns), v = deep(d, 1, sd, ns); printf("profondeur %d : %ld + %ld etats distincts\n", d, u, v); goto end; }
     for (n = 1; n <= 6; n++) for (i = 0; i < 1 << n; i++) { char q[8]; for (j = 0; j < n; j++) q[j] = i >> j & 1 ? 'R' : 'W'; q[n] = 0; plain(q, 60); plain(q, 0); plain(q, -60); }
+    refusals();
     two_cars(1000, 2000); two_cars(2000, 1000); two_cars(1000, 1000);
     /* B identique a A sauf un octet HMI non code */
     B2 = A; B2.o[100] ^= 0x11; ncd_sign_132(B2.o, B2.os); ncd_apply_and_sign(B2.o, catalog_find("007_006_059"), B2.c, B2.cs);
@@ -255,4 +281,5 @@ end:
     s = (double)(clock() - t0) / CLOCKS_PER_SEC;
     for (i = 0; i < nv; i++) printf("%7ld x %s\n            ex: %s\n", V[i].n, V[i].key, V[i].ex);
     printf("%ld lancements du writer en %.1f s (%.0f/s) ; %d famille(s) de violation\n", runs, s, runs / (s > 0 ? s : 1), nv); (void)ac; (void)av;
+    if (limits) printf("limite connue : %ld reprises refusees car un octet EEPROM n'est ni d'origine ni code\n", limits);
     return nv ? 1 : 0; }

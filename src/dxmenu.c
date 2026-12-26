@@ -5,7 +5,7 @@
  * memory through /proc/<pid>/as, READ-ONLY. Object layout measured with dxknob_probe on
  * the real 1123S HmiMain driven by a virtual controller (see knob/KNOB-RE-NOTES.md).
  *
- * FLOW (English UI, branded 0xSper): 6 coding options + APPLY + RESTORE ORIGINAL + CANCEL.
+ * FLOW: 6 coding options + APPLY + RESTORE ORIGINAL + optional package actions + CANCEL.
  *   TURN = navigate, PUSH = toggle / choose. APPLY and RESTORE open a confirmation page
  *   whose default is NO; nothing reaches the EEPROM without that second push.
  *   Then "WRITING..." while remotehmi_writer runs, then a result screen chosen from its
@@ -23,11 +23,20 @@
  *    refused instead of being silently ignored.
  *
  * Env: DXMENU_LOG(/fs/usb0)  CIC_USB_DIR(stick dir, for the writer)
- *      DXMENU_CARPLAY=1: the autorun installs CarPlay after exit code 10 or 12 (coding in
- *      place), and removes it after 14. The menu itself never touches the CarPlay files.
+ *      DXMENU_CARPLAY=1: standard installation via exit 16, removal via 14.
+ *      DXMENU_HUD=1: offer HUD test only for an eligible CarPlay installation.
+ *      DXMENU_ANDROID_AUTO=1: launcher reports a complete package, not compatibility.
+ *      DXMENU_BOTH=1: offer both eligible packages together, without HUD.
+ *      Coding never requests installation. The menu itself never touches CarPlay files.
  * Usage: dxmenu [cid=300] [timeout_s=180]
+ *        dxmenu --status failed|not-started|unknown|aa-installed (display only, 7s)
+ *        Invalid status arguments exit 2 without opening the menu.
  * Exit: 0 nothing applied, 1 display unavailable, 10 coding written, 11 original restored,
- *       12 already coded, 14 CarPlay removal asked, 13 write not done or failed (state known), 15 incoherent state
+ *       12 already coded, 13 write not done, failed or unverified, 14 removal requested,
+ *       15 incoherent state, 16 CarPlay requested after user-confirmed ignition cycle,
+ *       17 Android Auto requested after separate confirmation,
+ *       18 experimental CarPlay HUD requested after both CarPlay confirmations,
+ *       19 standard CarPlay and Android Auto requested after both confirmations
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -142,6 +151,7 @@ static const unsigned char kGlyph[][7] = {
     {0,0,0,0,0,0,31},{8,4,2,1,2,4,8},{4,4,4,4,4,0,4}};
 
 static gf_context_t g_ctx;
+static int g_draw_failed;
 #define MAXB 4
 static gf_surface_t g_sf[MAXB]; static gf_context_t g_cx[MAXB];
 static int g_sid[MAXB], g_w[MAXB], g_h[MAXB], g_n;
@@ -162,23 +172,23 @@ static void log_save(void){
 }
 
 static void collect(gf_dev_t dev, const int vfb[3], int w, int h) {
-    for (int k=0;k<3 && g_n<MAXB;k++){
-        int sid=vfb[k], dup=0; if(sid<0) continue;
-        for(int i=0;i<g_n;i++) if(g_sid[i]==sid) dup=1;
-        if(dup) continue;
-        gf_surface_t sf=0;
-        if(gf_surface_attach_by_sid(&sf,dev,(gf_sid_t)sid)!=GF_ERR_OK) continue;
-        gf_surface_info_t si; memset(&si,0,sizeof si); gf_surface_get_info(sf,&si);
-        if(si.w<w/2||si.h<h/2){ gf_surface_free(sf); continue; }
-        gf_context_t cx;
-        if(gf_context_create(&cx)!=GF_ERR_OK){ gf_surface_free(sf); continue; }
-        if(gf_context_set_surface(cx,sf)!=GF_ERR_OK){ gf_surface_free(sf); continue; }
-        g_sf[g_n]=sf; g_cx[g_n]=cx; g_sid[g_n]=sid; g_w[g_n]=si.w; g_h[g_n]=si.h; g_n++;
-    }
+    /* Only the first word is our surface. Other words can alias the BMW
+     * framebuffer or glyph cache. A flip returns the next SID in vfb[0]. */
+    int sid=vfb[0];
+    if(sid<0 || g_n>=MAXB) return;
+    for(int i=0;i<g_n;i++) if(g_sid[i]==sid) return;
+    gf_surface_t sf=0;
+    if(gf_surface_attach_by_sid(&sf,dev,(gf_sid_t)sid)!=GF_ERR_OK) return;
+    gf_surface_info_t si; memset(&si,0,sizeof si); gf_surface_get_info(sf,&si);
+    if(si.w!=w || si.h!=h){ gf_surface_free(sf); return; }
+    gf_context_t cx;
+    if(gf_context_create(&cx)!=GF_ERR_OK){ gf_surface_free(sf); return; }
+    if(gf_context_set_surface(cx,sf)!=GF_ERR_OK){ gf_surface_free(sf); return; }
+    g_sf[g_n]=sf; g_cx[g_n]=cx; g_sid[g_n]=sid; g_w[g_n]=si.w; g_h[g_n]=si.h; g_n++;
 }
 static void rect(int x,int y,int w,int h,gf_color_t c){
     if(w<=0||h<=0) return; gf_context_set_fgcolor(g_ctx,c);
-    gf_draw_rect(g_ctx,x,y,x+w-1,y+h-1);
+    if(gf_draw_rect(g_ctx,x,y,x+w-1,y+h-1)!=GF_ERR_OK) g_draw_failed=1;
 }
 static int text_w(const char*s,int sc){ return (int)strlen(s)*6*sc-sc; }
 static void text(int x,int y,const char*s,int sc,gf_color_t c){
@@ -189,7 +199,8 @@ static void text(int x,int y,const char*s,int sc,gf_color_t c){
         const unsigned char*g=kGlyph[p-kChars];
         for(int r=0;r<7;++r) for(int col=0;col<5;++col) if(g[r]&(16>>col)){
             int e=col; while(e<4&&(g[r]&(16>>(e+1)))) e++;      /* one rect per run of pixels */
-            gf_draw_rect(g_ctx,x+col*sc,y+r*sc,x+e*sc+sc-1,y+r*sc+sc-1); col=e; }
+            if(gf_draw_rect(g_ctx,x+col*sc,y+r*sc,x+e*sc+sc-1,y+r*sc+sc-1)!=GF_ERR_OK) g_draw_failed=1;
+            col=e; }
     }
 }
 static void ctext(int w,int y,const char*s,int sc,gf_color_t c){ text((w-text_w(s,sc))/2,y,s,sc,c); }
@@ -316,9 +327,9 @@ struct ev { double t; int turn, push; };
 #define NEV 64
 static struct ev g_ev[NEV]; static int g_evr, g_evw; static volatile int g_knob;
 static pthread_mutex_t g_mx=PTHREAD_MUTEX_INITIALIZER;
-static void ev_put(int turn,int push){
+static void ev_put(int turn,int push,double sampled){
     pthread_mutex_lock(&g_mx);
-    if(g_evw-g_evr<NEV){ struct ev *e=&g_ev[g_evw++%NEV]; e->t=now(); e->turn=turn; e->push=push; }
+    if(g_evw-g_evr<NEV){ struct ev *e=&g_ev[g_evw++%NEV]; e->t=sampled; e->turn=turn; e->push=push; }
     pthread_mutex_unlock(&g_mx);
 }
 static int ev_get(struct ev *e){
@@ -335,33 +346,78 @@ static void *knob_thread(void *arg){
         /* Discover at menu priority too: below HmiMain the lookup can starve
          * until the inactivity timeout, before the first object is scanned. */
         if(!g_knob){ set_prio(13); if(knob_init()){ g_knob=1; set_prio(14); } else { sleep(g_unsupported?30:4); continue; } }
+        /* A poll spanning a paint (or delayed getting the queue lock) cannot
+         * establish that its push was made after that paint. */
+        double sampled=now();
         if(knob_poll(&turn,&push)!=0){ L("knob lost, HmiMain restarted?\n"); g_knob=0; continue; }
         /* turn and push seen in the same 20 ms: order unknown, the push is dropped */
-        if(turn) ev_put(turn,0); else if(push) ev_put(0,1);
+        if(turn) ev_put(turn,0,sampled); else if(push) ev_put(0,1,sampled);
         usleep(20000);
     }
     return 0;
 }
 
-/* read the full HMI + Signature header (read-only) and decode the 5 features into st[]. */
-static void read_coding(int *st){
-    unsigned char d[HMI_SIZE]; FILE*f=fopen(HMI_DEV,"rb");
-    memset(d,0,sizeof d); if(f){ fread(d,1,HMI_SIZE,f); fclose(f);}
-    memcpy(g_hmi,d,HMI_SIZE);
-    memset(g_sig,0,sizeof g_sig);
-    f=fopen("/dev/eeprom/Coding/Signature","rb");
-    if(f){ fread(g_sig,1,sizeof g_sig,f); fclose(f); }
-    memset(g_cafid,0,sizeof g_cafid);
-    f=fopen("/dev/eeprom/Coding/Cod_Master/CAF_ID","rb");
-    if(f){ fread(g_cafid,1,sizeof g_cafid,f); fclose(f); }
+static int read_block(const char *path,unsigned char *data,size_t len){
+    FILE *f=fopen(path,"rb");
+    memset(data,0,len);
+    if(!f) return 0;
+    size_t n=fread(data,1,len,f);
+    fclose(f);
+    return n==len;
+}
+static int read_coding(int *st){
+    int complete=read_block(HMI_DEV,g_hmi,sizeof g_hmi);
+    complete&=read_block("/dev/eeprom/Coding/Signature",g_sig,sizeof g_sig);
+    complete&=read_block("/dev/eeprom/Coding/Cod_Master/CAF_ID",g_cafid,sizeof g_cafid);
     for(int i=0;i<NOPT;i++){ int s=0; unsigned char m=FEAT[i].mask; while(m&&!((m>>s)&1))s++;
-        st[i]=((d[FEAT[i].byte]&FEAT[i].mask)>>s)==1; }
+        st[i]=((g_hmi[FEAT[i].byte]&FEAT[i].mask)>>s)==1; }
+    return complete;
 }
 
-static void show_once(int cid,int *shown){ if(!*shown){ int c[1]={cid}; lmgrShowDisplayables(c,1,0); *shown=1; } }
+static void check_verdict(const char *usb){
+    unsigned char target[HMI_SIZE];
+    char key[16];
+    if(g_cafid[4]==0xF9) cafd_version(g_cafid,key,sizeof key);
+    else snprintf(key,sizeof key,"%s",g_hmiver);
+    g_verdict=verdict_gate(key,g_hmi,g_sig,usb,target,g_vreason,sizeof g_vreason);
+    L("verdict=%d %s (key=%s)\n",g_verdict,g_vreason,key);
+}
 
-/* remotehmi_writer exit codes (see its header); anything else = error, nothing written */
-enum { WR_OK=0, WR_REFUSED=2, WR_DRYRUN=3, WR_RESTORED=4, WR_INCOHERENT=5 };
+/* No build-only fallback for installation. DEJA_CODE skips the witness check
+ * inside compute_verdict; check it explicitly. Neither read proves persistence. */
+static int install_ready(const int *cur){
+    char key[16], reason[160];
+    unsigned char mirror[HMI_SIZE];
+    if(g_verdict!=VERDICT_DEJA_CODE || memcmp(g_cafid,"\x05\x00\x00\x00\xf9",5)!=0) return 0;
+    for(int i=0;i<NOPT;i++) if(!cur[i]) return 0;
+    cafd_version(g_cafid,key,sizeof key);
+    if(!witnesses_ok(catalog_find(key),g_hmi,reason,sizeof reason)) return 0;
+    /* As in the writer, only a missing device is optional. A short read
+     * must never be treated as absence, even if errno still says ENOENT. */
+    FILE *f=fopen("/dev/eeprom/Coding/Cod_Backup/HMI","rb");
+    if(!f){
+        if(errno==ENOENT) return 1;
+        L("INSTALL blocked: cannot open HMI mirror, errno=%d\n",errno);
+        return 0;
+    }
+    size_t n=fread(mirror,1,sizeof mirror,f);
+    int closed=fclose(f);
+    if(n!=sizeof mirror || closed || memcmp(mirror,g_hmi,sizeof mirror)){
+        L("INSTALL blocked: HMI mirror unreadable or different\n");
+        return 0;
+    }
+    return 1;
+}
+
+static int enabled(const char *name){
+    const char *value=getenv(name);
+    return value && !strcmp(value,"1");
+}
+
+static void show_once(int cid,int *shown){ if(!*shown){ int c[1]={cid}; *shown=lmgrShowDisplayables(c,1,0)==0?1:-1; } }
+
+/* -1 is local (never started); only documented child exits have known meanings. */
+enum { WR_NOT_STARTED=-1, WR_OK=0, WR_ERROR=1, WR_REFUSED=2, WR_DRYRUN=3, WR_RESTORED=4, WR_INCOHERENT=5 };
 
 /* run the signed writer (marker-gated). returns child exit code, or -1 if it could not
  * be started. If it started but its exit code is unknown (killed, crashed, wait failed),
@@ -393,14 +449,69 @@ static int run_writer(int revert){
     return (r==p && WIFEXITED(st))?WEXITSTATUS(st):WR_INCOHERENT; }
 }
 
+struct status_page { const char *key, *title, *detail; gf_color_t color; };
+static const struct status_page pages[]={
+    {"failed",      "INSTALLATION FAILED",      "", C_ALARM},
+    {"not-started", "INSTALLATION NOT STARTED", "", C_WARN},
+    {"unknown",     "INSTALLATION OUTCOME UNKNOWN", "", C_WARN},
+    {"aa-installed","ANDROID AUTO UI FILES COPIED", "RESTART CIC MANUALLY - PHONE NOT VERIFIED", C_WARN}
+};
+
+static void release_display(int cid,int shown){
+    if(shown){ int hmi[1]={HMI_CID}; lmgrShowDisplayables(hmi,1,0); }
+    for(int i=0;i<g_n;i++) gf_surface_free(g_sf[i]);
+    lmgrUnregisterDisplayable(cid); lmgrComponentDisconnect();
+}
+
+static int show_status(gf_dev_t dev,int cid,const struct status_page *page,int *shown){
+    int vfb[3], nb;
+    /* A flip can reveal additional buffers. Paint them before starting the timer. */
+    do {
+        nb=g_n;
+        g_draw_failed=0;
+        for(int b=0;b<nb;b++){
+            int w=g_w[b], h=g_h[b], sc=4;
+            while(sc>1 && text_w(page->title,sc)>w-20) sc--;
+            if(text_w(page->title,sc)>w || text_w(page->detail,2)>w || h<160) return 1;
+            g_ctx=g_cx[b];
+            if(gf_draw_begin(g_ctx)!=GF_ERR_OK) return 1;
+            rect(0,0,w,h,C_BG);
+            ctext(w,h/2-60,page->title,sc,page->color);
+            if(*page->detail) ctext(w,h/2,page->detail,2,C_FG);
+            ctext(w,h/2+44,"SEE USB LOG",3,C_DIM);
+            int rc=gf_draw_flush(g_ctx);
+            gf_draw_end(g_ctx);
+            if(g_draw_failed || rc!=GF_ERR_OK) return 1;
+        }
+        if(lmgrUpdateVfb(cid)!=0 || lmgrGetVfb(cid,vfb)!=0) return 1;
+        collect(dev,vfb,g_w[0],g_h[0]);
+    } while(nb!=g_n);
+    show_once(cid,shown);
+    if(*shown!=1) return 1;
+    double start=now();
+    while(now()-start<7.0) usleep(20000);
+    return 0;
+}
+
 int main(int argc,char**argv){
-    int cid = argc>=2?atoi(argv[1]):300;
-    int timeout_s = argc>=3?atoi(argv[2]):180;
-    if(timeout_s<5) timeout_s=5; if(timeout_s>600) timeout_s=600;
+    const struct status_page *status=NULL;
+    for(int i=1;i<argc;i++){
+        if(strncmp(argv[i],"--status",8)) continue;
+        if(i!=1 || argc!=3 || strcmp(argv[i],"--status")) return 2;
+        for(size_t j=0;j<sizeof pages/sizeof pages[0];j++)
+            if(!strcmp(argv[2],pages[j].key)) status=&pages[j];
+        if(!status) return 2;
+    }
+    int cid=300, timeout_s=180;
     signal(SIGHUP,SIG_IGN);
-    const char*logdir=getenv("DXMENU_LOG"); if(!logdir||!logdir[0]) logdir="/fs/usb0";
-    snprintf(g_logpath,sizeof g_logpath,"%s/DXMENU.TXT",logdir); g_log=fopen(RAMLOG,"w"); atexit(log_save);
-    L("=== 0xSper dxmenu v2 cid=%d timeout=%ds ===\n",cid,timeout_s);
+    if(!status){
+        if(argc>=2) cid=atoi(argv[1]);
+        if(argc>=3) timeout_s=atoi(argv[2]);
+        if(timeout_s<5) timeout_s=5; if(timeout_s>600) timeout_s=600;
+        const char*logdir=getenv("DXMENU_LOG"); if(!logdir||!logdir[0]) logdir="/fs/usb0";
+        snprintf(g_logpath,sizeof g_logpath,"%s/DXMENU.TXT",logdir); g_log=fopen(RAMLOG,"w"); atexit(log_save);
+        L("=== 0xSper dxmenu v2 cid=%d timeout=%ds ===\n",cid,timeout_s);
+    }
 
     gf_dev_t dev; gf_display_t disp; gf_dev_info_t di; gf_display_info_t dpi;
     memset(&di,0,sizeof di); memset(&dpi,0,sizeof dpi);
@@ -416,7 +527,7 @@ int main(int argc,char**argv){
     if(lmgrGetVfb(cid,vfb)!=0){ L("GetVfb fail\n"); lmgrUnregisterDisplayable(cid); lmgrComponentDisconnect(); return 1; }
     collect(dev,vfb,w,h);
     if(!g_n){
-        if(getenv("DXMENU_HEADLESS")){
+        if(!status && getenv("DXMENU_HEADLESS")){
             L("no surface (DXMENU_HEADLESS) : suite sans dessin\n");
             w = 800; h = 480;
         } else {
@@ -426,18 +537,55 @@ int main(int argc,char**argv){
         w=g_w[0]; h=g_h[0];
     }
 
-    enum { S_MENU, S_CONFIRM, S_WRITING, S_DONE } st = S_MENU;
-    enum { R_APPLY=NOPT, R_RESTORE, R_REMOVE, R_CANCEL };
-    const char*e_cp=getenv("DXMENU_CARPLAY"); const int carplay=e_cp&&e_cp[0]=='1';
-    /* rows shown, in order */
-    int row[NOPT+4], NROW=0; for(int k=0;k<NOPT+4;k++) if(k!=R_REMOVE||carplay) row[NROW++]=k;
+    if(status){
+        int status_shown=0;
+        rc=show_status(dev,cid,status,&status_shown);
+        release_display(cid,status_shown);
+        return rc;
+    }
+
+    enum { S_MENU, S_CONFIRM, S_WRITING, S_DONE, S_CYCLE, S_INSTALL, S_ANDROID, S_MODE } st = S_MENU;
+    enum { R_APPLY=NOPT, R_RESTORE, R_REMOVE, R_INSTALL, R_ANDROID, R_BOTH, R_CANCEL };
+    const int carplay=enabled("DXMENU_CARPLAY");
+    const int android=g_n>0 && enabled("DXMENU_ANDROID_AUTO");
+    int pending_request=0;
+    double yes_visible=0;
+    const char *vusb=getenv("CIC_USB_DIR"); if(!vusb||!vusb[0]) vusb="/fs/usb0";
+    int row[R_CANCEL+1], NROW=0;
     int cur[NOPT], want[NOPT], sel=0, yes=0, revert=0, removing=0, i;
     int shown=0, writer_rc=-2, result=0, dirty=1, knob=0, turn, pushed, st_drawn=-1; struct ev e; pthread_t th;
     char done_big[32]="", done_sub[64]="", fl[96]="";
     const char *note="";
     gf_color_t done_col=C_WARN;
     double t_act=now(), t_draw=0, t_page=0, slow=0.5, t_done=0;
-    read_coding(cur); for(i=0;i<NOPT;i++) want[i]=1;   /* the signed combination: all ON */
+    const int complete=read_coding(cur);
+    /* A complete, recognized F9 header with no catalogue entry is a
+     * definitive refusal. Do not start the input thread or wait for idle.
+     * Missing reads and recovery alarms must not follow this path. */
+    if(complete && !memcmp(g_cafid,"\x05\x00\x00\x00\xf9",5)){
+        char version[16], detail[64];
+        cafd_version(g_cafid,version,sizeof version);
+        if(!catalog_find(version)){
+            snprintf(detail,sizeof detail,"CAFD %s NOT IN CATALOG",version);
+            struct status_page refusal={NULL,"NOT SUPPORTED",detail,C_WARN};
+            L("verdict=0 %s - no action\n",detail);
+            rc=g_n ? show_status(dev,cid,&refusal,&shown) : 1;
+            L("refusal display=%d elapsed=%.2fs\n",rc,now()-t_act);
+            release_display(cid,shown);
+            return 0;
+        }
+    }
+    if(g_cafid[4]==0xF9) check_verdict(vusb);
+    const int can_install=carplay && g_n>0 && complete && install_ready(cur);
+    const int offer_hud=can_install && enabled("DXMENU_HUD");
+    const int offer_both=can_install && android && enabled("DXMENU_BOTH");
+    int hud=0, both=0;
+    for(int k=0;k<=R_CANCEL;k++){
+        if((k==R_REMOVE&&!carplay)||(k==R_INSTALL&&!can_install)||
+           (k==R_ANDROID&&!android)||(k==R_BOTH&&!offer_both)) continue;
+        row[NROW++]=k;
+    }
+    for(i=0;i<NOPT;i++) want[i]=1;   /* the signed combination: all ON */
     if(pthread_create(&th,0,knob_thread,0)!=0) L("no knob thread\n");
     set_prio(13);
 
@@ -445,51 +593,99 @@ int main(int argc,char**argv){
         /* ---- input: one event at a time, the page is drawn once the queue is empty ---- */
         int more; turn=pushed=0;
         if(knob!=g_knob){ knob=g_knob; dirty=1; }
-        if((more=ev_get(&e))){ turn=e.turn; pushed=e.push; t_act=now(); dirty=1;
+        /* A blocked redraw must not let late input revive an expired prompt. */
+        more=ev_get(&e);
+        if(st!=S_DONE && st!=S_WRITING &&
+           (now()-t_act>=timeout_s || (more && now()-e.t>=timeout_s))){
+            L("inactivity timeout\n"); strcpy(done_big,"TIMEOUT"); strcpy(done_sub,"NOTHING WRITTEN - REMOVE USB"); st=S_DONE; t_done=now(); dirty=1;
+        } else if(more){
+            turn=e.turn; pushed=e.push;
             L("knob turn=%d push=%d state=%d sel=%d\n",turn,pushed,st,sel);
             /* only what was done while looking at the current page counts on that page */
             /* NO can return to the menu with more gestures queued. Do not let
              * them reopen a different action under the old confirmation. */
             if(st_drawn!=st || e.t<t_page+(st==S_MENU?0.0:0.3)){
                 L("ignored: made before this page was visible\n"); turn=pushed=0;
-            } }
+            } else if(st==S_CONFIRM || st==S_CYCLE || st==S_INSTALL || st==S_ANDROID || st==S_MODE){
+                /* The queue drains before painting. A turn is not proof that
+                 * the selected YES was ever shown, even on a visible page. */
+                if(turn) yes_visible=0;
+                if(pushed && yes && (!knob || !yes_visible || e.t<=yes_visible)) pushed=0;
+            }
+            if(turn || pushed){ t_act=e.t; dirty=1; }
+        }
         if(st==S_MENU){
             if(turn){ sel+=turn; if(sel<0) sel=0; if(sel>=NROW) sel=NROW-1; note=""; }
             else if(pushed){       /* a push in the same poll as a turn is ambiguous: ignored */
                 int k=row[sel];
                 if(k<NOPT) want[k]=!want[k];
                 else if(k==R_CANCEL){ st=S_DONE; strcpy(done_big,"CANCELLED"); strcpy(done_sub,"NOTHING WRITTEN - REMOVE USB"); t_done=now(); }
+                else if(k==R_ANDROID){ yes=0; st=S_ANDROID; }
                 else {
                     int all=1; for(i=0;i<NOPT;i++) all&=want[i];
-                    if(k==R_APPLY && g_verdict==VERDICT_INCOMPATIBLE) { /* verdict banner explains; refuse */ }
+                    if(k==R_INSTALL || k==R_BOTH){
+                        both=k==R_BOTH;
+                        hud=yes=0;
+                        st=offer_hud && !both ? S_MODE : S_CYCLE;
+                    }
+                    else if(k==R_APPLY && g_verdict==VERDICT_INCOMPATIBLE) { /* verdict banner explains; refuse */ }
                     else if(k==R_APPLY && !all) note="ONLY THE ALL-ON SET IS SIGNED: SET EVERY OPTION ON";
                     else { revert=k==R_RESTORE; removing=k==R_REMOVE; yes=0; st=S_CONFIRM; } } }
+        } else if(st==S_MODE){
+            /* The second choice (HUD) requires a freshly painted highlight
+             * just like YES. Choosing a mode confirms neither install gate. */
+            if(turn) yes=turn>0;
+            else if(pushed && knob){ hud=yes; yes=0; st=S_CYCLE; }
+        } else if(st==S_ANDROID){
+            if(turn) yes=turn>0;
+            else if(pushed){
+                if(!yes || !knob) st=S_MENU;
+                else {
+                    pending_request=17;
+                    strcpy(done_big,"ANDROID AUTO REQUESTED");
+                    strcpy(done_sub,"KEEP USB - KEEP IGNITION ON");
+                    st=S_DONE; t_done=now()-8;
+                }
+            }
+        } else if(st==S_CYCLE || st==S_INSTALL){
+            if(turn) yes=turn>0;
+            else if(pushed){
+                if(!yes) st=S_MENU;
+                else if(st==S_CYCLE){ yes=0; st=S_INSTALL; }
+                else {
+                    int fresh=can_install && knob && read_coding(cur);
+                    if(fresh) check_verdict(vusb);
+                    if(fresh && install_ready(cur) &&
+                       (!both || (offer_both && enabled("DXMENU_BOTH") &&
+                                  enabled("DXMENU_CARPLAY") && enabled("DXMENU_ANDROID_AUTO")))){
+                        L("user confirmed full ignition cycle and requested installation: %s\n",both?"BOTH":hud?"HUD TEST":"STANDARD");
+                        pending_request=both?19:hud?18:16;
+                        strcpy(done_big,both?"BOTH REQUESTED":hud?"HUD TEST REQUESTED":"INSTALL REQUESTED");
+                        strcpy(done_sub,"KEEP USB - KEEP IGNITION ON");
+                    } else {
+                        strcpy(done_big,"INSTALL BLOCKED"); strcpy(done_sub,"CHECK CODING AND USB - NO INSTALL");
+                    }
+                    st=S_DONE; t_done=now()-(pending_request?8:0);
+                }
+            }
         } else if(st==S_CONFIRM){
             if(turn) yes = turn>0;
             else if(pushed){
                 if(!yes) st=S_MENU;
-                else if(removing){ result=14; st=S_DONE; strcpy(done_big,"REMOVING CARPLAY"); strcpy(done_sub,"KEEP USB - THE CIC WILL RESTART"); t_done=now()-8; }
+                else if(removing){ pending_request=14; st=S_DONE; strcpy(done_big,"REMOVING CARPLAY"); strcpy(done_sub,"KEEP USB - THE CIC WILL RESTART"); t_done=now()-8; }
                 else st=S_WRITING; }
         } else if(st==S_DONE && writer_rc==WR_INCOHERENT && pushed){ revert=1; st=S_WRITING; }
-        if((st==S_MENU||st==S_CONFIRM) && now()-t_act>=timeout_s){
-            L("inactivity timeout\n"); strcpy(done_big,"TIMEOUT"); strcpy(done_sub,"NOTHING WRITTEN - REMOVE USB"); st=S_DONE; t_done=now(); dirty=1; }
 
-        /* verdict: computed once the CAFD version (CAF_ID) or the build is known */
-        if(g_verdict==-1 && (g_cafid[4]==0xF9 || g_hmiver[0])){
-            unsigned char vtarget[HMI_SIZE];
-            const char *vusb=getenv("CIC_USB_DIR"); if(!vusb||!vusb[0]) vusb="/fs/usb0";
-            char vkey[16];
-            if(g_cafid[4]==0xF9) cafd_version(g_cafid, vkey, sizeof vkey);
-            else snprintf(vkey, sizeof vkey, "%s", g_hmiver);
-            g_verdict=verdict_gate(vkey,g_hmi,g_sig,vusb,vtarget,g_vreason,sizeof g_vreason);
-            L("verdict=%d %s (key=%s)\n",g_verdict,g_vreason,vkey);
-        }
+        /* A later build-only verdict can inform coding, never add INSTALL. */
+        if(g_verdict==-1 && g_hmiver[0]) check_verdict(vusb);
 
         if(more) continue;
 
         /* ---- render: on change, else twice a second for the time bar ---- */
         if(!dirty && now()-t_draw<0.5){ usleep(20000); if(!(st==S_DONE && writer_rc!=WR_INCOHERENT && now()-t_done>=12)) continue; }
         dirty=0; t_draw=now();
+        int flushed=0;
+        g_draw_failed=0;
         for(int b=0;b<g_n;b++){
             g_ctx=g_cx[b]; if(gf_draw_begin(g_ctx)!=GF_ERR_OK) continue;
             rect(0,0,w,h,C_BG);
@@ -497,7 +693,7 @@ int main(int argc,char**argv){
                 ctext(w,16,"0XSPER CODER",4,C_FG);
                 { const char *km; gf_color_t kc;
                   if(g_verdict==VERDICT_INCOMPATIBLE){ km=g_vreason; kc=C_ALARM; }
-                  else if(g_verdict==VERDICT_DEJA_CODE){ km="ALREADY CODED - NOTHING TO WRITE"; kc=C_OK; }
+                  else if(g_verdict==VERDICT_DEJA_CODE){ km="CODED NOW - PERSISTENCE NOT VERIFIED"; kc=C_WARN; }
                   else if(note[0]){ km=note; kc=C_WARN; }
                   else if(knob){ km="TURN TO NAVIGATE   PUSH TO SELECT"; kc=C_DIM; }
                   else if(g_unsupported){ km="UNSUPPORTED HMIMAIN BUILD - NOTHING WILL BE WRITTEN"; kc=C_ALARM; }
@@ -505,20 +701,32 @@ int main(int argc,char**argv){
                   ctext(w,56,km,2,kc); }
                 int ry=88, rh=(h-126)/NROW; if(rh>52) rh=52;
                 for(i=0;i<NROW;i++){ int y=ry+i*rh, k=row[i];
-                    if(i==sel) rect(w/14,y-6,w-2*(w/14),rh-2,C_SEL);
+                    if(i==sel) rect(w/14,y-(rh-2-21)/2,w-2*(w/14),rh-2,C_SEL);
                     char line[96]; const char *m=i==sel?"> ":"  ";
                     if(k<NOPT){ snprintf(line,sizeof line,"%s%-18s %-3s      CAR NOW: %s",m,FEAT[k].name,want[k]?"ON":"OFF",cur[k]?"ON":"OFF");
                         text(w/12,y,line,3,want[k]?C_OK:C_DIM); }
-                    else { snprintf(line,sizeof line,"%s%s",m,k==R_APPLY?(carplay?"APPLY CODING AND INSTALL CARPLAY":"APPLY"):k==R_RESTORE?"RESTORE ORIGINAL CODING":k==R_REMOVE?"REMOVE CARPLAY":"CANCEL");
+                    else { snprintf(line,sizeof line,"%s%s",m,k==R_APPLY?"APPLY CODING":k==R_RESTORE?"RESTORE ORIGINAL CODING":k==R_REMOVE?"REMOVE CARPLAY":k==R_INSTALL?"INSTALL CARPLAY":k==R_ANDROID?"INSTALL ANDROID AUTO":k==R_BOTH?"INSTALL BOTH":"CANCEL");
                         text(w/12,y,line,3,k==R_APPLY?C_ACCENT:C_WARN); } }
                 double fr=(now()-t_act)/timeout_s; if(fr<0)fr=0; if(fr>1)fr=1;
                 int px=w/6,pw=w-2*px,py=h-24,ph=10;
                 rect(px,py,pw,ph,C_BARBG); rect(px,py,(int)(pw*(1.0-fr)),ph,C_WARN);
-            } else if(st==S_CONFIRM){
-                ctext(w,h/2-130,removing?"REMOVE CARPLAY":revert?"RESTORE ORIGINAL CODING":carplay?"WRITE CODING AND INSTALL CARPLAY":"WRITE CARPLAY CODING",5,C_FG);
-                ctext(w,h/2-60,"IGNITION ON - DO NOT REMOVE USB DURING WRITE",2,C_WARN);
+            } else if(st==S_CONFIRM || st==S_CYCLE || st==S_INSTALL || st==S_ANDROID || st==S_MODE){
+                const char *title=st==S_MODE?"CARPLAY MODE":st==S_ANDROID?"INSTALL ANDROID AUTO":
+                                  st==S_CYCLE?"FULL IGNITION CYCLE":st==S_INSTALL?(both?"INSTALL BOTH":"INSTALL CARPLAY"):
+                                  removing?"REMOVE CARPLAY":revert?"RESTORE ORIGINAL CODING":"WRITE CODING";
+                const char *accept=st==S_MODE?"HUD TEST PARKED ONLY":st==S_CYCLE?"YES, CYCLE DONE":(st==S_INSTALL || st==S_ANDROID)?"YES, INSTALL":removing?"YES, REMOVE":"YES, WRITE";
+                ctext(w,h/2-130,title,5,C_FG);
+                ctext(w,h/2-60,st==S_MODE?"HUD TEST IS EXPERIMENTAL":
+                      st==S_ANDROID?"COMPATIBILITY NOT VERIFIED - KEEP IGNITION ON":
+                      st==S_CYCLE?"CONFIRM FULL IGNITION OFF THEN ON SINCE CODING":
+                      st==S_INSTALL?"PERSISTENCE NOT VERIFIED - KEEP IGNITION ON":
+                      "IGNITION ON - DO NOT REMOVE USB DURING WRITE",2,C_WARN);
+                if(both && (st==S_CYCLE || st==S_INSTALL))
+                    ctext(w,h/2-34,"CARPLAY AND ANDROID AUTO",3,C_FG);
+                else if(offer_hud && (st==S_CYCLE || st==S_INSTALL))
+                    ctext(w,h/2-34,hud?"HUD TEST PARKED ONLY":"STANDARD",3,hud?C_WARN:C_FG);
                 for(i=0;i<2;i++){ int y=h/2+i*60; if(i==yes) rect(w/3,y-10,w/3,46,C_SEL);
-                    ctext(w,y,i?(removing?"YES, REMOVE":"YES, WRITE"):"NO, GO BACK",4,i==yes?C_FG:C_DIM); }
+                    ctext(w,y,i?accept:st==S_MODE?"STANDARD":"NO, GO BACK",st==S_MODE?3:4,i==yes?C_FG:C_DIM); }
                 ctext(w,h-50,"TURN TO CHOOSE   PUSH TO CONFIRM",2,C_DIM);
             } else if(st==S_WRITING){
                 ctext(w,h/2-60,"0XSPER CODER",3,C_DIM);
@@ -531,12 +739,28 @@ int main(int argc,char**argv){
                 if(writer_rc==WR_INCOHERENT){ rect(0,0,w,h/8,C_ALARM); rect(0,h-h/8,w,h/8,C_ALARM); }
                 else ctext(w,h/2+100,fl,2,C_DIM);
             }
-            gf_draw_flush(g_ctx); gf_draw_end(g_ctx);
+            if(gf_draw_flush(g_ctx)==GF_ERR_OK) flushed++;
+            gf_draw_end(g_ctx);
         }
         rc=lmgrUpdateVfb(cid);
-        int nb=g_n; if(lmgrGetVfb(cid,vfb)==0) collect(dev,vfb,w,h);
+        int confirming=st==S_CONFIRM || st==S_CYCLE || st==S_INSTALL || st==S_ANDROID || st==S_MODE;
+        int nb=g_n, got_vfb=lmgrGetVfb(cid,vfb)==0;
+        if((confirming || pending_request) &&
+           (g_draw_failed || flushed!=g_n || !flushed || rc!=0 || !got_vfb)){
+            L("confirmation or request display failed, cancelling\n");
+            break;
+        }
+        if(got_vfb) collect(dev,vfb,w,h);
         if(g_n!=nb){ dirty=1; continue; }
         show_once(cid,&shown);
+        if(confirming || pending_request){
+            if(shown!=1) break;
+            if(!yes) yes_visible=0;
+            else if(confirming && !yes_visible){
+                yes_visible=now();
+                L("page %d selection visible\n",st);
+            }
+        }
         if(st_drawn!=st){ st_drawn=st; t_page=now(); L("page %d visible\n",st); }
         if(now()-t_draw>slow){ slow=now()-t_draw; L("slow drawing: %.1fs\n",slow); }
 
@@ -555,28 +779,31 @@ int main(int argc,char**argv){
                 for(i=0;i<NOPT;i++){ coded&=cur[i]; p+=snprintf(fl+p,sizeof fl-p,"%s%s %s",i?"  ":"",FEAT[i].name,cur[i]?"ON":"OFF"); if(p>=(int)sizeof fl) break; } }
             result=13;
             switch(writer_rc){
-            case WR_OK:         big=revert?"ORIGINAL RESTORED":"CODING DONE - OK"; sub=carplay&&!revert?"KEEP USB - CARPLAY INSTALL STARTS NOW":"REMOVE USB THEN RESTART THE CIC"; done_col=C_OK; result=revert?11:10; break;
+            case WR_OK:         big=revert?"ORIGINAL RESTORED":"CODING WRITTEN"; sub=revert?"REMOVE USB THEN RESTART THE CIC":"REMOVE USB - FULL IGNITION OFF THEN ON"; done_col=C_OK; result=revert?11:10; break;
             case WR_REFUSED:    big="NOT APPLIED"; sub="CAR STATE NOT EXPECTED - NOTHING WRITTEN"; break;
             case WR_DRYRUN:
-                                if(coded&&!revert){ big="ALREADY CODED"; sub=carplay?"KEEP USB - CARPLAY INSTALL STARTS NOW":"NOTHING TO WRITE - REMOVE USB"; done_col=C_OK; result=12; }
+                                if(coded&&!revert){ big="ALREADY CODED"; sub="PERSISTENCE NOT VERIFIED - REMOVE USB"; result=12; }
                                 else { big="DRY-RUN"; sub="STICK NOT ARMED - NOTHING WRITTEN"; }
                                 break;
             case WR_RESTORED:   big="WRITE FAILED"; sub="PREVIOUS STATE RESTORED - REMOVE USB"; break;
             case WR_INCOHERENT: big="KEEP IGNITION ON"; sub="DO NOT REMOVE USB - PUSH KNOB TO RESTORE"; done_col=C_ALARM; result=15; break;
-            default:            big="ERROR"; sub="NOTHING WRITTEN - SEE CODINGMENU.TXT"; break;
+            case WR_NOT_STARTED: big="NOT STARTED"; sub="NOTHING WRITTEN - SEE DXMENU.TXT"; break;
+            case WR_ERROR:      big="ERROR"; sub="NOTHING WRITTEN - SEE CODINGMENU.TXT"; break;
+            default:            big="STATE UNKNOWN"; sub="KEEP IGNITION ON - SEE CODINGMENU.TXT"; break;
             }
             snprintf(done_big,sizeof done_big,"%s",big);
             snprintf(done_sub,sizeof done_sub,"%s",sub);
-            st=S_DONE; t_done=now()-(carplay&&(result==10||result==12)?7:0); dirty=1; st_drawn=-1; continue;
+            st=S_DONE; t_done=now(); dirty=1; st_drawn=-1; continue;
         }
         /* the incoherent-state alarm stays up: no auto-close */
-        if(st==S_DONE && writer_rc!=WR_INCOHERENT && now()-t_done>=12) break;
+        if(st==S_DONE && writer_rc!=WR_INCOHERENT && now()-t_done>=12){
+            if(pending_request) result=pending_request;
+            break;
+        }
     }
 
     if(g_fd_ro>=0) close(g_fd_ro);
-    if(shown){ int hmi[1]={HMI_CID}; lmgrShowDisplayables(hmi,1,0); }
-    for(i=0;i<g_n;i++) gf_surface_free(g_sf[i]);
-    lmgrUnregisterDisplayable(cid); lmgrComponentDisconnect();
+    release_display(cid,shown);
     L("=== dxmenu end result=%d writer_rc=%d ===\n",result,writer_rc);
     return result;
 }

@@ -7,15 +7,17 @@
 [![Last commit](https://img.shields.io/github/last-commit/DxSper/cic-coder-carplay)](https://github.com/DxSper/cic-coder-carplay/commits/main)
 
 Use the original iDrive knob to check six coding settings and install CarPlay
-from a FAT32 USB stick. No BimmerCode, E-Sys, ENET cable or laptop in the car.
+from a FAT32 USB stick. The menu also offers Android Auto and Install Both on
+units already provisioned for Android Auto. No BimmerCode, E-Sys, ENET cable
+or laptop in the car.
 
 **[Get the USB release](https://github.com/DxSper/cic-coder-carplay/releases/latest)** · [Check compatibility](COMPATIBILITY.md) · [Contribute](CONTRIBUTING.md)
 
-![The v0.2.2 iDrive menu, with the six requested settings beside the values read from the car](docs/images/cic-menu.png)
+![The iDrive menu: six coding settings beside the values read from the car](docs/images/cic-menu.png)
 
 ## Try the menu without coding
 
-**1. Prepare the stick.** Download `cic-coder-carplay-stick-v0.2.2.zip` from
+**1. Prepare the stick.** Download `cic-coder-carplay-stick-v0.3.0.zip` from
 the release assets, not the source code ZIP. Extract it onto a FAT32 drive.
 You should see `copie_scr.sh` without opening a folder. Back up the drive
 before formatting it.
@@ -25,7 +27,8 @@ test, leave **NO, GO BACK** selected. Never select **YES, WRITE**.
 
 Park, keep the ignition on and wait for the CIC
 main menu. Insert the USB stick. Once the controller is detected, turn the
-knob to **APPLY CODING AND INSTALL CARPLAY** and press once.
+knob to **APPLY CODING** and press once. Coding and installation are separate
+choices: nothing is installed unless you confirm it later.
 If the menu refuses or the highlight won't move, stop there.
 
 ![The confirmation screen starts on NO, GO BACK](docs/images/cic-confirm.png)
@@ -33,18 +36,19 @@ If the menu refuses or the highlight won't move, stop there.
 **3. Leave NO selected.** Press once to go back, then scroll to **CANCEL**
 and press again. That's all we need for a navigation test.
 
-On the bench, v0.2.2 sometimes left **CANCELLED** on screen or distorted
-the BMW menu text. If that happens after cancellation, press **MENU** once
-and report what you see. Don't repeat the test to collect logs.
+Earlier builds sometimes left **CANCELLED** on screen or distorted the BMW
+menu text. v0.3.0 fixes this. If it still happens, press **MENU** once and
+report what you see. Don't repeat the test to collect logs.
 
-Both images were rendered from the v0.2.2 menu using simulated car data.
-**CAR NOW** shows the current values, not the requested ones.
+The menu images use simulated car data. **CAR NOW** shows the current
+values, not the requested ones.
 
 ## Preview: choose your phone apps
 
-**Development build only.** These screenshots come from the QNX test bench,
-not the v0.2.2 download. The bench simulates a prepared unit with both
-packages available. No phone was connected.
+These screenshots come from the QNX test bench. The bench simulates a
+prepared unit with both packages available. No phone was connected.
+Android Auto and Install Both only appear on a unit already provisioned
+for Android Auto.
 
 ![Development menu with Install CarPlay, Install Android Auto and Install Both](docs/images/dev-apps.png)
 
@@ -72,9 +76,10 @@ not CIC MID, NBT or NBT Evo.
 
 ## Safety
 
-**YES, WRITE is not a preview.** In v0.2.2, installation starts automatically
-after successful coding or an already-coded result. The release includes a
-marker for one coding attempt. It doesn't select YES for you.
+**YES, WRITE is not a preview.** Coding and installation are separate choices:
+APPLY CODING writes the six settings, and INSTALL CARPLAY, INSTALL ANDROID AUTO
+or INSTALL BOTH run only after you confirm a full ignition cycle. The release
+includes a marker for one coding attempt. It doesn't select YES for you.
 
 The writer backs up the current coding, changes only the six requested fields,
 reads the result back and attempts rollback on failure. In a bench test, an

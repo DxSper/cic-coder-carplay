@@ -16,5 +16,6 @@ dd if=/dev/zero of="$T/MFI/certificate.p7b" bs=607 count=1 status=none
 "$T/ncd_sign_test"
 "${PYTHON:-python}" -I -B tests/test_dxmenu_nav.py
 sh tools/bench/sim/run_menu.sh
+sh tools/bench/sim/run_menu_modes.sh src/dxmenu.c 0
 sh tools/bench/sim/run.sh
 echo "ci-host: green"

@@ -1,13 +1,12 @@
 #!/bin/ksh
 # ============================================================================
-# stick-menu v7 : autorun du CIC HIGH (F30), lance a l'insertion USB (CIC allume).
+# stick-menu v8 : autorun du CIC HIGH, lance a l'insertion USB (CIC allume).
 #
 # Lance UNIQUEMENT le menu dxmenu. Cet autorun n'execute JAMAIS le writer :
 # l'EEPROM n'est ecrite que si, a l'ecran, on choisit APPLY puis YES a la molette
 # (et si CFW/fsprobe_write.marker est present). RESTORE ORIGINAL remet l'origine.
 # Sans action : le menu se ferme seul, rien n'est ecrit.
-# Quand le codage est en place (ecrit et relu, ou deja present), installe ensuite CarPlay
-# (FullBashes 2027.1.43, carplay/install.sh), qui redemarre le CIC une seule fois.
+# Le codage ne lance jamais l'installation. Seul INSTALL CARPLAY confirme le fait.
 # ============================================================================
 PATH=/bin:/usr/bin:/sbin:/usr/sbin:/opt/bin:/mnt/EFS_RO/opt/bin:/mnt/EFS_RO/bin:/proc/boot
 export PATH
@@ -25,11 +24,44 @@ export DXMENU_CARPLAY=1
 LIBP=/usr/lib:/lib:/lib/dll:/proc/boot
 
 LOG="$USB/CODINGMENU.TXT"
-echo "=== stick-menu v7 (menu + CarPlay) : USB=$USB ===" >> "$LOG" 2>&1
+# A failed redirection prevents ksh from starting the menu at all.
+if ! echo "=== stick-menu v8 (coding / install) : USB=$USB ===" >> "$LOG" 2>/dev/null; then
+  LOG=/dev/null
+fi
+
+# Optional, separately prepared AA package. Never run the standalone
+# copie_scr.sh: it owns the whole stick and can remove unrelated settings.
+aa_ready() {
+  [ -s "$USB/AAP/AAPlugin.so" ] && [ -s "$USB/AAP/install.sh" ] &&
+    ksh "$USB/AAP/install.sh" --check
+}
+DXMENU_ANDROID_AUTO=0
+if aa_ready; then DXMENU_ANDROID_AUTO=1; fi
+export DXMENU_ANDROID_AUTO
+DXMENU_BOTH=0
+if [ "$DXMENU_ANDROID_AUTO" = 1 ] && [ -f "$USB/carplay/install.sh" ] && [ -s "$USB/carplay/install.sh" ]; then
+  DXMENU_BOTH=1
+fi
+export DXMENU_BOTH
+export CIC_DEFER_REBOOT=0
+
+# The optional HUD build shares a runtime between both choices. Do not
+# confuse the standard stick's arrows preference with a HUD-capable build.
+hud_ready() {
+  [ -s "$USB/HUD/hudview.on" ] && [ -s "$USB/HUD/arrows.on" ] || return 1
+  [ -f "$USB/CPL/libcicplay.so" ] || return 1
+  # CIC ksh has ls but no wc or stat. Only accept the known beta layout.
+  set -- $(ls -ln "$USB/CPL/libcicplay.so" 2>/dev/null)
+  [ "${5:-}" = 2552364 ] && [ "$(cat "$USB/HUD/hudview.on")" = "8 7 8 160" ]
+}
+DXMENU_HUD=0
+if hud_ready; then DXMENU_HUD=1; fi
+export DXMENU_HUD
 
 M=/tmp/dxmenu
 rc=none
 rm -f "$M" 2>/dev/null
+trap 'rm -f "$M" 2>/dev/null' EXIT
 if cp "$USB/dx/dxmenu" "$M" 2>>"$LOG" && chmod 755 "$M" 2>>"$LOG"; then
   # rc=1 : affichage pas encore pret (CIC en cours de demarrage) -> nouvel essai
   n=0
@@ -43,8 +75,29 @@ if cp "$USB/dx/dxmenu" "$M" 2>>"$LOG" && chmod 755 "$M" 2>>"$LOG"; then
 else
   echo "COPIE du menu impossible, rien lance" >> "$LOG" 2>&1
 fi
-rm -f "$M" 2>/dev/null
 sync 2>/dev/null
+
+# The result must remain visible even if the USB log is no longer writable.
+# Never retry an installer or reopen the interactive menu from this path.
+show_status() {
+  LD_LIBRARY_PATH="$LIBP" "$M" --status "$1" </dev/null >/dev/null 2>&1
+}
+app_error() {
+  echo "$2" >> "$LOG" 2>/dev/null
+  show_status "$1"
+  sync 2>/dev/null
+  exit 1
+}
+run_app() {
+  [ -f "$1" ] && [ -s "$1" ] || app_error not-started "Missing script: $1"
+  ksh "$@" || {
+    app_rc=$?
+    case "$app_rc" in
+      80|81|82|83|84|85|86) app_error failed "$1 failed rc=$app_rc" ;;
+      *) app_error unknown "$1 result unknown rc=$app_rc" ;;
+    esac
+  }
+}
 # Diagnostic pour un build/caisse hors liste : rien n'est ecrit, on collecte tout
 # ce qui permet d'ajouter le build. Les blocs du coding de la voiture sont deja
 # sauvegardes par le writer dans BACKUP/<epoch>/*.car.bin.
@@ -62,32 +115,58 @@ collect_logs() {
     echo "== stick BACKUP";       ls "$USB/BACKUP" 2>&1
   } > "$L" 2>&1
   cat > "$USB/SEND-LOGS.txt" <<'EOF'
-CARPLAY NOT APPLIED - SEND THESE FILES
-======================================
-This CIC build is not in the supported list yet. Nothing was written to your CIC.
-
-Send these files from the stick (no personal data, only head-unit info + coding):
-  LOGS/CICINFO.TXT
-  CODINGMENU.TXT
-  DXMENU.TXT
-  BACKUP/  (the newest folder)
-
-We use them to add your build. Your CIC is unchanged.
+CIC MENU - TROUBLESHOOTING
+Check CODINGMENU.TXT and DXMENU.TXT locally for the exact result.
+For support, share only the release version and relevant error lines.
+Remove VINs, serial numbers, personal paths and device identifiers first.
+Keep BACKUP, MFI and full diagnostic logs private.
 EOF
   sync 2>/dev/null
 }
 
-# 10 = codage ecrit et relu, 12 = deja code ; 14 = retrait ; sinon : refus/echec
+# Codes du menu, distincts des codes du writer. 15 est une alarme, jamais une installation.
 case "$rc" in
-10|12) echo "CarPlay : installation" >> "$LOG" 2>&1
-       ksh "$USB/carplay/install.sh" || {
-         install_rc=$?
-         echo "CarPlay : installation incomplete rc=$install_rc" >> "$LOG" 2>&1
-         sync 2>/dev/null
-         exit 1
-       } ;;
-14)    echo "CarPlay : retrait" >> "$LOG" 2>&1; ksh "$USB/carplay/remove.sh" ;;
-*)     echo "rc=$rc : rien d'ecrit, collecte des logs" >> "$LOG" 2>&1; collect_logs ;;
+0)     echo "Menu closed. No installation." >> "$LOG" ;;
+10)    echo "Coding read back. Persistence not verified. No installation." >> "$LOG" ;;
+11)    echo "Original coding restored. No installation." >> "$LOG" ;;
+12)    echo "Already coded. No installation." >> "$LOG" ;;
+15)    echo "INCOHERENT - KEEP IGNITION ON. No installation." >> "$LOG"
+       sync 2>/dev/null
+       exit 1 ;;
+16|18|19) CIC_CPL_MODE=default
+       if [ "$rc" = 19 ]; then
+         [ "$DXMENU_BOTH" = 1 ] && aa_ready || app_error not-started "Both: Android Auto unavailable"
+         export CIC_DEFER_REBOOT=1
+       fi
+       if [ "$DXMENU_HUD" = 1 ]; then
+         hud_ready || app_error not-started "HUD package changed"
+         CIC_CPL_MODE=standard
+       fi
+       if [ "$rc" = 18 ]; then
+         [ "$DXMENU_HUD" = 1 ] || app_error not-started "HUD unavailable"
+         CIC_CPL_MODE=hud
+       fi
+       export CIC_CPL_MODE
+       echo "CarPlay : installation mode=$CIC_CPL_MODE" >> "$LOG" 2>&1
+       run_app "$USB/carplay/install.sh"
+       if [ "$rc" = 19 ]; then
+         echo "Both: CarPlay finished; Android Auto UI pending" >> "$LOG"
+         aa_ready || app_error failed "Partial installation: CarPlay finished, Android Auto unavailable"
+         run_app "$USB/AAP/install.sh" --install-ui
+         echo "Both: files copied; manual restart required" >> "$LOG"
+         show_status aa-installed
+       fi ;;
+17)    if [ "$DXMENU_ANDROID_AUTO" != 1 ] || ! aa_ready; then
+         app_error not-started "Android Auto: package or provisioning unavailable"
+       fi
+       echo "Android Auto: installation requested" >> "$LOG"
+       run_app "$USB/AAP/install.sh" --install-ui
+       show_status aa-installed ;;
+14)    echo "CarPlay : retrait" >> "$LOG" 2>&1
+       run_app "$USB/carplay/remove.sh" ;;
+*)     echo "Menu rc=$rc. No installation. See diagnostics." >> "$LOG" 2>&1
+       collect_logs
+       exit 1 ;;
 esac
 echo "fin autorun" >> "$LOG" 2>&1
 sync 2>/dev/null

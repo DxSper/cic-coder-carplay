@@ -6,17 +6,25 @@ Lancer : python -I test_dxmenu_nav.py   (sortie 0 si ALL PASS, 1 sinon)
 """
 import sys
 NOPT = 6
-APPLY, RESTORE, REMOVE, CANCEL = range(NOPT, NOPT + 4)
+APPLY, RESTORE, REMOVE, INSTALL, CANCEL = range(NOPT, NOPT + 5)
 
 class Menu:
-    def __init__(s, carplay=False):
-        s.row = [k for k in range(NOPT + 4) if k != REMOVE or carplay]
+    def __init__(s, carplay: bool = False, *, eligible: bool = False) -> None:
+        s.row = [*range(NOPT), APPLY, RESTORE]
+        if carplay:
+            s.row.append(REMOVE)
+            if eligible:
+                s.row.append(INSTALL)
+        s.row.append(CANCEL)
         s.sel = 0; s.want = [1] * NOPT; s.state = 'MENU'; s.yes = False; s.act = None; s.out = None; s.note = False
     def turn(s, d):
         if s.state == 'MENU': s.sel = max(0, min(len(s.row) - 1, s.sel + d)); s.note = False
-        elif s.state == 'CONFIRM': s.yes = d > 0
+        elif s.state in ('CYCLE', 'CONFIRM'): s.yes = d > 0
     def push(s):
-        if s.state == 'CONFIRM':
+        if s.state == 'CYCLE':
+            s.state = 'CONFIRM' if s.yes else 'MENU'
+            s.yes = False
+        elif s.state == 'CONFIRM':
             if s.yes: s.state, s.out = 'DONE', s.act
             else: s.state = 'MENU'
         elif s.state == 'MENU':
@@ -24,7 +32,7 @@ class Menu:
             if k < NOPT: s.want[k] ^= 1
             elif k == CANCEL: s.state, s.out = 'DONE', None
             elif k == APPLY and not all(s.want): s.note = True
-            else: s.act, s.yes, s.state = k, False, 'CONFIRM'
+            else: s.act, s.yes, s.state = k, False, 'CYCLE' if k == INSTALL else 'CONFIRM'
 
 def turn_delta(pos, last):
     """16-bit absolute position -> signed detents; a jump of more than 20 is dropped"""
@@ -55,6 +63,15 @@ def main():
         chk(m.state == 'CONFIRM', f"option {option} remise ON -> APPLY accepte")
     chk(go(Menu(True), 8, 'p', 1, 'p').out == REMOVE, "variante CarPlay : REMOVE CARPLAY")
     m = go(Menu(True), 9, 'p'); chk(m.state == 'DONE' and m.out is None, "variante CarPlay : CANCEL")
+    chk(INSTALL not in Menu(eligible=True).row, "sans CarPlay : installation absente")
+    m = go(Menu(True, eligible=True), 9, 'p', 'p')
+    chk(m.state == 'MENU' and m.out is None, "cycle de contact : NON par defaut")
+    go(m, 'p', 1, 'p', 'p')
+    chk(m.state == 'MENU' and m.out is None, "installation : NON apres cycle confirme")
+    go(m, 'p', 1, 'p', 1, 'p')
+    chk(m.out == INSTALL, "cycle et installation confirmes separement")
+    chk(go(Menu(True, eligible=True), 6, 'p', 1, 'p').out == APPLY, "APPLY reste un codage seul")
+    chk(go(Menu(True, eligible=True), 10, 'p').state == 'DONE', "CANCEL apres INSTALL")
     chk(turn_delta(0x1001, 0x1000) == 1 and turn_delta(0xffff, 0) == -1 and turn_delta(0, 0xffff) == 1, "position 16 bits, passage par zero")
     chk(turn_delta(0x2000, 0x1000) == 0, "saut aberrant ignore")
     chk(is_push((1, 0, 0x1e, 1)) and not is_push((1, 0, 0, 1)) and not is_push((1, 1, 0x1d, 0)) and not is_push((0, 0, 0x1e, 1)), "appui molette seul : ni MENU, ni inclinaison, ni relachement")

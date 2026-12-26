@@ -1,6 +1,7 @@
 # Tutorial — CarPlay on a BMW CIC HIGH
 
-End-to-end: build the stick on a PC, then code + install CarPlay from the car's iDrive menu.
+v0.3.0: coding and installation are separate choices.
+**Hold off on writing:** a corrupted EEPROM byte can prevent recovery.
 See [Safety](README.md#safety) for the coding checks and current packaging limitations.
 
 > A failed EEPROM write can brick the CIC. Do this at your own risk, and only on a car you own.
@@ -40,10 +41,14 @@ Full steps are in `key/README-INSTALL.txt`. Short version:
 2. Insert the stick. The **0XSPER CODER** menu appears. Top line must read
    `TURN TO NAVIGATE  PUSH TO SELECT`. `SEARCHING KNOB` means the controller has
    not yet been detected. It does not identify the cause.
-3. Turn to **APPLY CODING AND INSTALL CARPLAY**, push. Confirm **YES, WRITE**.
-4. `CODING DONE - OK`, then CarPlay installs and the CIC restarts once. Don't pull the stick or
-   cut the ignition.
-5. CarPlay: CD/Multimedia > Apple CarPlay. iPhone by cable, or wireless with an RTL8821CU dongle.
+3. **APPLY CODING** opens a confirmation with **NO** selected. **YES, WRITE**
+   confirms coding only. Never interrupt a write.
+4. `CODING WRITTEN` means immediate read-back, not persistence. After normal
+   completion, remove the stick, cycle the ignition fully and reinsert it.
+5. Check **CAR NOW**. **INSTALL CARPLAY** is offered separately on an eligible
+   already-coded unit. The prompts ask about the ignition cycle and installation.
+   Both default to **NO**. The menu cannot independently verify a power cycle.
+6. During installation keep power and USB connected through the restart.
 
 ## If something goes wrong
 

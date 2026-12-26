@@ -1,41 +1,40 @@
 CarPlay for your CIC HIGH - quick start
 =======================================
 
-This stick codes your BMW CIC HIGH for CarPlay, then installs CarPlay.
-No laptop, no E-Sys. One knob press confirms.
+Coding and installation are separate.
+Hold off on writing: recovery can fail after a corrupted write.
 
 WHAT YOU NEED
   - a USB stick formatted FAT32
   - the release zip
 
 SETUP (on a computer)
-  1. Format the stick FAT32.
+  1. Back up the stick first. Formatting as FAT32 erases its contents.
   2. Unzip the release to the ROOT of the stick. copie_scr.sh must be at the
      top level of the stick, not inside a folder.
 
 IN THE CAR
-  1. Ignition on, wait for the CIC main menu.
+  1. Park, keep power stable and wait for the CIC main menu.
   2. Insert the stick. The "0XSPER CODER" menu appears (up to 1 minute).
-  3. Turn to "APPLY CODING AND INSTALL CARPLAY", press. On the confirmation
-     page, one notch to "YES, WRITE", press.
-     Do not remove the stick, do not switch off the ignition.
-  4. "CODING DONE - OK", then CarPlay installs and the CIC restarts once. Wait.
-  5. CarPlay: CD/Multimedia > Apple CarPlay. iPhone on the USB cable, or a
-     wireless dongle with the RTL8821CU chip.
+  3. Read CAR NOW. If refused or unsure, choose CANCEL.
+  4. APPLY CODING opens a confirmation. NO is selected first.
+     YES, WRITE is for coding only. Never interrupt a write.
+  5. CODING WRITTEN is an immediate read-back, not proof it lasted.
+     Only after normal completion, remove the USB and cycle the ignition.
+  6. Reinsert and check CAR NOW. INSTALL CARPLAY is a separate choice.
+     Only confirm a full cycle if it happened. The menu cannot verify it.
+     Keep power and USB connected during installation and restart.
 
 IF IT DID NOT WORK
-  - The stick refuses and writes NOTHING to your CIC. It saves the reason and
-    your car's details to the stick.
-  - Send these files (no personal data, only head-unit info and coding):
-        LOGS/CICINFO.TXT, CODINGMENU.TXT, DXMENU.TXT, and the BACKUP/ folder.
+  - Do not repeat a failed write to collect logs. Share only redacted
+    status lines from DXMENU.TXT or CODINGMENU.TXT. Keep BACKUP and MFI private.
 
-ONE WRITE PER STICK
-  - The stick is armed for one coding attempt. To arm it again, create an empty
-    file CFW/fsprobe_write.marker at the stick root.
+ONE ATTEMPT PER MARKER
+  - An armed stick permits one coding attempt, not an automatic retry.
 
 SAFETY
   - Your coding is backed up before the first byte is written.
-  - If the screen turns red "KEEP IGNITION ON", push the knob: it restores the
-    original coding.
+  - Red KEEP IGNITION ON: leave power and USB connected. A push requests
+    recovery. Check the result; restoration is not guaranteed.
 
 More details: README-INSTALL.txt on the stick.

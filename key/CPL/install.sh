@@ -44,7 +44,75 @@ cpl_kept() {
     return 1
 }
 
+# Keep interrupted transactions intact on the HDD. Move the entire directory
+# so even partial backups and unrelated entries survive. Never reuse a slot.
+cpl_prepare_pair() {
+    [ -n "$CDIR" ] && [ -d "$CDIR" ] && [ ! -L "$CDIR" ] || return 1
+    PAIR="$CDIR/.hud-previous"
+    [ ! -L "$PAIR" ] || return 1
+    if [ -e "$PAIR" ]; then
+        [ -d "$PAIR" ] || return 1
+        PAIR_SLOT=1
+        while [ "$PAIR_SLOT" -le 30 ]; do
+            PAIR_SAVE="$PAIR.preserved.$PAIR_SLOT"
+            if [ ! -e "$PAIR_SAVE" ] && [ ! -L "$PAIR_SAVE" ]; then
+                mv "$PAIR" "$PAIR_SAVE" || return 1
+                [ -d "$PAIR_SAVE" ] && [ ! -L "$PAIR_SAVE" ] &&
+                    [ ! -e "$PAIR" ] && [ ! -L "$PAIR" ] || return 1
+                echo "HUD_BACKUP_PRESERVED $PAIR_SAVE"
+                break
+            fi
+            PAIR_SLOT=$((PAIR_SLOT + 1))
+        done
+        [ "$PAIR_SLOT" -le 30 ] || return 1
+    fi
+    mkdir "$PAIR"
+}
+
+cpl_mode_pair() {
+    case "${CIC_CPL_MODE:-default}" in
+        default) return 0 ;;
+        hud) [ -s "$USB/HUD/arrows.on" ] && [ -s "$USB/HUD/hudview.on" ] || return 1 ;;
+        standard) ;;
+        *) return 1 ;;
+    esac
+    cpl_here || return 1
+    cpl_prepare_pair || { echo "HUD_BACKUP_UNAVAILABLE"; return 1; }
+    for N in arrows.on hudview.on; do
+        if [ -f "$CDIR/$N" ]; then
+            cp "$CDIR/$N" "$PAIR/$N" && "$V" verify "$CDIR/$N" "$PAIR/$N" || return 1
+        fi
+    done
+    PAIR_OK=1
+    for N in arrows.on hudview.on; do
+        if [ "$CIC_CPL_MODE" = hud ]; then
+            inst "$USB/HUD/$N" "$CDIR/$N" 644 || PAIR_OK=0
+        elif [ -f "$CDIR/$N" ]; then
+            cpl_here && rm -f "$CDIR/$N" || PAIR_OK=0
+            CHANGED=1
+        fi
+        [ "$PAIR_OK" = 1 ] || break
+    done
+    if [ "$PAIR_OK" != 1 ]; then
+        echo "HUD_SWITCH_FAILED"
+        for N in arrows.on hudview.on; do
+            if [ -f "$PAIR/$N" ]; then
+                cp "$PAIR/$N" "$CDIR/$N" && "$V" verify "$PAIR/$N" "$CDIR/$N" || return 1
+            else
+                rm -f "$CDIR/$N" || return 1
+            fi
+        done
+        echo "HUD_SETTINGS_RESTORED"
+    fi
+    # CIC has no rmdir. Only remove the directory this call created, after
+    # both writes or the verified restoration. Never clear a stale backup.
+    [ -n "$CDIR" ] && [ "$PAIR" = "$CDIR/.hud-previous" ] || return 1
+    rm -rf "$PAIR" && [ ! -d "$PAIR" ] || return 1
+    [ "$PAIR_OK" = 1 ]
+}
+
 cpl_switches() {
+    cpl_mode_pair || return 1
     KEEP=0
     [ -f "$CDIR/maxfps.txt" ] && [ ! -f "$USB/CPLSET/settings-from-stick.on" ] && KEEP=1
     [ "$KEEP" = 1 ] && echo "SETTINGS_KEPT (as chosen in the car)"
@@ -70,6 +138,9 @@ cpl_switches() {
         fi
     done
     for N in $CPL_SWITCHES; do
+        case "${CIC_CPL_MODE:-default}:$N" in
+            hud:arrows.on|hud:hudview.on|standard:arrows.on|standard:hudview.on) continue ;;
+        esac
         case "$N" in */* | .* | -*)
             echo "SWITCH_REFUSED $N"
             continue
@@ -86,8 +157,10 @@ cpl_switches() {
         fi
     done
     if [ "$KEEP" = 0 ] && [ -f "$USB/CPLSET/maxfps.txt" ]; then
-        inst "$USB/CPLSET/maxfps.txt" "$CDIR/maxfps.txt" 644 && echo "SWITCH_SET maxfps.txt"
+        inst "$USB/CPLSET/maxfps.txt" "$CDIR/maxfps.txt" 644 || return 1
+        echo "SWITCH_SET maxfps.txt"
     fi
+    return 0
 }
 
 # CarPlay's DSP pieces, in $CDIR. The blob first: dspload patch puts $CDIR/h264blob.bin into the image, so a
@@ -205,7 +278,7 @@ cpl_install() {
     fi
     prog "70 ICONS AND SETTINGS"
     cpl_icons
-    cpl_switches
+    cpl_switches || return 1
     # Optional own Wi-Fi password (upstream #84): CPLSET/wifi_psk.txt on the stick goes to the state folder, where the
     # plugin reads it (8 characters at least, else it makes one). Without it the plugin's own password is kept.
     if [ -f "$USB/CPLSET/wifi_psk.txt" ]; then

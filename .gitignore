@@ -24,6 +24,7 @@ __pycache__/
 ANNOUNCE-DRAFT.md
 
 dist/
+/.motion-local/
 
 # Private QNX bench. Keep only the self-contained native simulators.
 /tools/bench/*
