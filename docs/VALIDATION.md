@@ -1,8 +1,13 @@
 # CIC HIGH validation
 
-These results describe a local candidate tested on 2026-12-26, not the
-published v0.2.1 archive. The source base was `afe145f` with local changes.
-Use the SHA-256 values below, not the base commit alone, to identify the build.
+These results describe the candidate tested on 2026-12-26. Its two binary
+hashes match v0.2.2. The bench used synthetic MFi files, not a live phone.
+These results do not cover the separate installation action in development.
+
+**Recovery limitation discovered after the original campaign:** with an
+injected EEPROM byte matching neither the old nor the new value, the
+v0.2.2 writer refused recovery (exit 2) despite a valid backup. The original
+51 cases did not exercise this fault. It has not been observed on a real car.
 
 | Executable extracted from the test ZIP | SHA-256 |
 |---|---|
@@ -76,5 +81,5 @@ The menu is driven without drawing. The launcher is invoked from its decoded
 source, verified against the ZIP. A test marker is supplied only in the guest.
 These checks do not prove physical FAT32 autorun, real flash remounts, persistence
 after ignition off, a live iPhone connection or operation on every CIC HIGH build.
-The current launcher can start installation after immediate read-back; it does
+The v0.2.2 launcher can start installation after immediate read-back; it does
 not wait for a power-cycle check.

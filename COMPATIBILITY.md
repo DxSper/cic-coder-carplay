@@ -5,6 +5,24 @@ not a specific body). On insertion it reads the car's **CAFD version** from the 
 matches it against this catalogue. A listed version is eligible for the six-setting
 edit set, subject to the live checks. An unlisted version blocks APPLY.
 
+## Two independent checks
+
+| What the menu needs | Example | Coverage in v0.2.2 |
+|---|---|---|
+| Coding layout (CAFD) | `007_006_059` | 74 versions listed for the six settings |
+| iDrive input (HmiMain) | `B1107-501-1123S` | Matching rotation and push references in the F30 profile and the F10 sample |
+
+**F10 check:** the F10 HmiMain sample and the bench both identify as
+`B1107-501-1123S`. The offline profile tool returned the same two controller
+references as the [existing profile](src/hmi_profiles.h). The virtual knob
+rotated and selected items on the bench image, not on the F10 owner's car.
+That is evidence for sharing a profile, not a result for every F10.
+
+The [menu](src/dxmenu.c) looks for both rotary and push objects. It logs the
+matched profile's label, not an independently identified firmware version.
+If the highlight does not move, report the menu status and software version.
+No coding attempt is needed.
+
 ## Catalogue — 74 CAFD versions
 
 All 74 share the same coding (6 parameters, verified per version against the PSdzData CAFD
