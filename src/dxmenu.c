@@ -216,6 +216,7 @@ static int g_fd_ro=-1;
 #define MAXK 4
 static off_t g_rot[MAXK], g_psh[MAXK]; static int g_nrot, g_npsh;
 static unsigned g_pos[MAXK], g_cnt[MAXK]; static int g_down[MAXK];
+static int g_release_polls;
 
 static int rd_mem(off_t va, void *out, int n){
     return lseek(g_fd_ro,va,SEEK_SET)!=(off_t)-1 && read(g_fd_ro,out,(size_t)n)==n ? 0 : -1;
@@ -275,13 +276,17 @@ static int knob_init(void){
     L("HmiMain pid=%d build=%s rotary=%d@0x%08lx push=%d@0x%08lx\n",
       pid,g_hmiver,g_nrot,(unsigned long)g_rot[0],g_npsh,(unsigned long)g_psh[0]);
     for(i=0;i<g_nrot;i++){ if(rd_mem(g_rot[i]+g_prof->rot_state,&v,4)!=0) return 0; g_pos[i]=v>>16; }
-    for(i=0;i<g_npsh;i++) if(rd_push(i,&g_cnt[i],&press,&g_down[i])!=0) return 0;
+    g_release_polls=0;
+    for(i=0;i<g_npsh;i++){
+        if(rd_push(i,&g_cnt[i],&press,&g_down[i])!=0) return 0;
+        if(g_down[i]) g_release_polls=3;
+    }
     return 1;
 }
 /* detents since the last call (+ = clockwise), and whether the knob was just pushed.
  * returns -1 if HmiMain memory is not readable any more (HmiMain restarted). */
 static int knob_poll(int *turn,int *pushed){
-    int i,d,press; unsigned v; *turn=0; *pushed=0;
+    int i,d,press,down=0; unsigned v; *turn=0; *pushed=0;
     for(i=0;i<g_nrot;i++){
         if(rd_mem(g_rot[i]+g_prof->rot_state,&v,4)!=0) return -1;
         d=(short)(unsigned short)((v>>16)-g_pos[i]); g_pos[i]=v>>16;
@@ -291,8 +296,14 @@ static int knob_poll(int *turn,int *pushed){
         if(rd_push(i,&v,&press,&d)!=0) return -1;
         /* down edge, or a short push whose down message fell between two polls */
         if(!g_down[i] && press && (d || v!=g_cnt[i])) *pushed=1;
-        g_down[i]=d; g_cnt[i]=v;
+        down|=d; g_down[i]=d; g_cnt[i]=v;
     }
+    /* Require three quiet polls before rearming, even if a simultaneous
+     * turn discards this push. A bouncing release must not confirm YES. */
+    if(down || *pushed){
+        if(g_release_polls) *pushed=0;
+        g_release_polls=3;
+    } else if(g_release_polls) g_release_polls--;
     return 0;
 }
 
@@ -319,7 +330,9 @@ static void set_prio(int prio){
 static void *knob_thread(void *arg){
     int turn,push; (void)arg;
     for(;;){
-        if(!g_knob){ set_prio(10); if(knob_init()){ g_knob=1; set_prio(14); } else { sleep(g_unsupported?30:4); continue; } }
+        /* Discover at menu priority too: below HmiMain the lookup can starve
+         * until the inactivity timeout, before the first object is scanned. */
+        if(!g_knob){ set_prio(13); if(knob_init()){ g_knob=1; set_prio(14); } else { sleep(g_unsupported?30:4); continue; } }
         if(knob_poll(&turn,&push)!=0){ L("knob lost, HmiMain restarted?\n"); g_knob=0; continue; }
         /* turn and push seen in the same 20 ms: order unknown, the push is dropped */
         if(turn) ev_put(turn,0); else if(push) ev_put(0,1);
@@ -537,11 +550,10 @@ int main(int argc,char**argv){
             result=13;
             switch(writer_rc){
             case WR_OK:         big=revert?"ORIGINAL RESTORED":"CODING DONE - OK"; sub=carplay&&!revert?"KEEP USB - CARPLAY INSTALL STARTS NOW":"REMOVE USB THEN RESTART THE CIC"; done_col=C_OK; result=revert?11:10; break;
-            case WR_REFUSED:
-            case WR_DRYRUN:     /* neither wrote anything: what matters is whether the coding is already there */
+            case WR_REFUSED:    big="NOT APPLIED"; sub="CAR STATE NOT EXPECTED - NOTHING WRITTEN"; break;
+            case WR_DRYRUN:
                                 if(coded&&!revert){ big="ALREADY CODED"; sub=carplay?"KEEP USB - CARPLAY INSTALL STARTS NOW":"NOTHING TO WRITE - REMOVE USB"; done_col=C_OK; result=12; }
-                                else if(writer_rc==WR_DRYRUN){ big="DRY-RUN"; sub="STICK NOT ARMED - NOTHING WRITTEN"; }
-                                else { big="NOT APPLIED"; sub="CAR STATE NOT EXPECTED - NOTHING WRITTEN"; }
+                                else { big="DRY-RUN"; sub="STICK NOT ARMED - NOTHING WRITTEN"; }
                                 break;
             case WR_RESTORED:   big="WRITE FAILED"; sub="PREVIOUS STATE RESTORED - REMOVE USB"; break;
             case WR_INCOHERENT: big="KEEP IGNITION ON"; sub="DO NOT REMOVE USB - PUSH KNOB TO RESTORE"; done_col=C_ALARM; result=15; break;
