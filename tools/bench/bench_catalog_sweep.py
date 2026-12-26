@@ -9,8 +9,11 @@ du 648 signe, contrairement a write-signed). Aucune ecriture (desarme). Banc out
 import sys, os, re, shutil, subprocess
 from pathlib import Path
 sys.path.insert(0,"."); import cicvm, fastmatrix
-REPO=Path(r"C:/Users/despe/BMW-F30/cic-coder-carplay"); MAT=Path(r"C:/Users/despe/BMW-F30/09-Research/_usbwork/e2p_matrix")
-UNT=Path(r"C:/Users/despe/BMW-F30/09-Research/_untrusted"); MKFAT=Path(r"C:/Users/despe/BMW-F30/09-Research/_usbwork/mkfat16.py")
+REPO = Path(__file__).resolve().parents[2]
+RESEARCH = Path(os.environ.get("CIC_RESEARCH", REPO.parent / "09-Research"))
+MAT = RESEARCH / "_usbwork/e2p_matrix"
+UNT = RESEARCH / "_untrusted"
+MKFAT = RESEARCH / "_usbwork/mkfat16.py"
 f30=(UNT/"f30_real648.bin").read_bytes(); rsig=(UNT/"f30_realsig.bin").read_bytes()
 B=dict(HMI=f30[0:120],ExBox=f30[120:240],Audio_System=f30[240:360],Telefon_Telematik_Online=f30[360:440],System_Adjustment=f30[440:540],APIX=f30[540:640],CAF_ID=f30[640:648],SIG=rsig,BHMI=f30[0:120])
 EEP={"HMI":"/dev/eeprom/Coding/Cod_Master/HMI","ExBox":"/dev/eeprom/Coding/Cod_Master/ExBox","Audio_System":"/dev/eeprom/Coding/Cod_Master/Audio_System","Telefon_Telematik_Online":"/dev/eeprom/Coding/Cod_Master/Telefon_Telematik_Online","System_Adjustment":"/dev/eeprom/Coding/Cod_Master/System_Adjustment","APIX":"/dev/eeprom/Coding/Cod_Master/APIX","CAF_ID":"/dev/eeprom/Coding/Cod_Master/CAF_ID","SIG":"/dev/eeprom/Coding/Signature","BHMI":"/dev/eeprom/Coding/Cod_Backup/HMI"}

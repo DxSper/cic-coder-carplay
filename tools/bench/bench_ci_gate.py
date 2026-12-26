@@ -8,12 +8,14 @@ import sys, os, time, re, struct, shutil, subprocess
 from pathlib import Path
 sys.path.insert(0, "."); import cicvm, fastmatrix
 
-REPO = Path(r"C:/Users/despe/BMW-F30/cic-coder-carplay")
-MAT  = Path(r"C:/Users/despe/BMW-F30/09-Research/_usbwork/e2p_matrix")
-UNT  = Path(r"C:/Users/despe/BMW-F30/09-Research/_untrusted")
-ACC  = Path(r"C:/Users/despe/BMW-F30/09-Research/_usbwork/e2p_accel")
-MKFAT= Path(r"C:/Users/despe/BMW-F30/09-Research/_usbwork/mkfat16.py")
-LIBS = Path(r"C:/Users/despe/BMW-F30/09-Research/CIC-Coder-CFW/build/dxcoder")
+REPO = Path(__file__).resolve().parents[2]
+RESEARCH = Path(os.environ.get("CIC_RESEARCH", REPO.parent / "09-Research"))
+MAT  = RESEARCH / "_usbwork/e2p_matrix"
+UNT  = RESEARCH / "_untrusted"
+ACC  = RESEARCH / "_usbwork/e2p_accel"
+MKFAT= RESEARCH / "_usbwork/mkfat16.py"
+FAULTLIB = MAT/"libfault.so"
+LIBS = RESEARCH / "CIC-Coder-CFW/build/dxcoder"
 
 f30   = (UNT/"f30_real648.bin").read_bytes()
 rsig  = (UNT/"f30_realsig.bin").read_bytes()
@@ -49,7 +51,7 @@ def build_stick(img):
     os.makedirs(d+"/CFW"); os.makedirs(d+"/stage"); os.makedirs(d+"/MFI")
     # outils
     (Path(d)/"CFW/remotehmi_writer").write_bytes((REPO/"out/remotehmi_writer").read_bytes())
-    (Path(d)/"CFW/libfault.so").write_bytes((MAT/"libfault.so").read_bytes())
+    (Path(d)/"CFW/libfault.so").write_bytes(FAULTLIB.read_bytes())
     (Path(d)/"CFW/e2pdump").write_bytes((MAT/"e2pdump").read_bytes())
     # outils menu (case 5) : dxmenu + libs graphiques
     (Path(d)/"CFW/dxmenu").write_bytes((REPO/"out/dxmenu").read_bytes())
@@ -162,22 +164,40 @@ def menu_turn(n, after, timeout=15):
         time.sleep(0.2)
     raise MenuStep("rotation %d demandee, %d comptee"%(n,got))
 
-def menu_push(state, sel, after):
-    vm.knob.key(8,True); time.sleep(0.15); vm.knob.key(8,False)     # 8 = appui central
-    return menu_wait(r"knob turn=0 push=1 state=%d sel=%d\n"%(state,sel),after,10,"appui (page %d, ligne %d)"%(state,sel))
+def menu_push(state: int, sel: int, after: int) -> int:
+    # Un seul appui : attendre sa réception dans la VM, pas un délai hôte.
+    vm.knob.key(8,True)
+    try:
+        return menu_wait(r"knob turn=0 push=1 state=%d sel=%d\n"%(state,sel),after,45,"appui (page %d, ligne %d)"%(state,sel))
+    finally:
+        vm.knob.key(8,False)
+
+def menu_start(mnt: str, verdict: int) -> int:
+    """Lance dxmenu headless en arriere-plan ; -> position du log, molette prete, page menu, ligne 0."""
+    # Le shell série persiste : attendre uniquement notre instance précédente.
+    _,rc=g('if [ -n "$menu_pid" ]; then wait "$menu_pid"; unset menu_pid; fi',240)
+    if rc: raise MenuStep("menu precedent non termine")
+    gg("rm -f %s /tmp/DXMENU.TXT"%ramlog())
+    _,rc=g("cd /tmp; DXMENU_HEADLESS=1 DXMENU_LOG=/tmp CIC_USB_DIR=%s/run_menu LD_LIBRARY_PATH=/tmp /tmp/dxmenu 300 60 </dev/null >/tmp/dxout 2>&1 & menu_pid=$!"%mnt)
+    if rc: raise MenuStep("lancement dxmenu")
+    menu_wait(r"verdict=%d "%verdict,0,30,"verdict %d"%verdict); menu_wait(r"page 0 visible",0,30)
+    # L'invité a 60 s avant inactivité ; 30 s hôte peuvent expirer en plein scan.
+    started=time.monotonic()
+    at=menu_wait(r"rotary=1@\S+ push=1@\S+",0,120,"molette")
+    print("molette detectee en %.2f s hote"%(time.monotonic()-started))
+    time.sleep(0.5)                                                  # premiere lecture de reference de la molette
+    return at
+
+def menu_pick(row, at):
+    """Va de la ligne 0 a `row`, appuie, attend la page de confirmation (reponse par defaut : NON)."""
+    at=menu_turn(row,at); at=menu_push(0,row,at); at=menu_wait(r"page 1 visible",at,10)
+    time.sleep(0.6)                                                  # garde dxmenu : 0,3 s apres affichage
+    return at
 
 def run_menu(mnt, confirm_yes):
-    """dxmenu headless en arriere-plan, pilote pas a pas sur son log. -> (log, etat avant, etat avant OUI, etat apres)"""
-    gg("slay -f dxmenu >/dev/null 2>&1"); stage(mnt); gg("rm -f %s /tmp/DXMENU.TXT"%ramlog())
-    before=e2pdump(None)
-    # parentheses obligatoires : Shell ajoute "; echo ..." et "& ;" est une erreur de syntaxe ksh
-    gg("(cd /tmp; DXMENU_HEADLESS=1 DXMENU_LOG=/tmp CIC_USB_DIR=%s/run_menu LD_LIBRARY_PATH=/tmp /tmp/dxmenu 300 60 </dev/null >/tmp/dxout 2>&1 &)"%mnt)
-    menu_wait(r"verdict=1 ",0,30,"verdict vert"); menu_wait(r"page 0 visible",0,30)
-    at=menu_wait(r"rotary=1@\S+ push=1@\S+",0,30,"molette")
-    time.sleep(0.5)                                                  # premiere lecture de reference de la molette
-    at=menu_turn(6,at)                                               # ligne 6 = APPLY
-    at=menu_push(0,6,at); at=menu_wait(r"page 1 visible",at,10)
-    time.sleep(0.6)                                                  # garde dxmenu : 0,3 s apres affichage
+    """APPLY puis OUI ou NON, pas a pas sur le log. -> (log, etat avant, etat avant la reponse, etat apres)"""
+    stage(mnt); before=e2pdump(None)
+    at=menu_pick(6,menu_start(mnt,1))                                # ligne 6 = APPLY
     if confirm_yes: at=menu_turn(1,at)
     mid=e2pdump(None)                                                # apres APPLY, avant la reponse
     at=menu_push(1,6,at)
@@ -188,6 +208,12 @@ def run_menu(mnt, confirm_yes):
         at=menu_turn(2,at); menu_push(0,8,at)                        # ligne 8 = CANCEL
     menu_wait(r"=== dxmenu end result=",at,40)
     return menu_log(), before, mid, e2pdump(None)
+
+def menu_restore(mnt, verdict):
+    """RESTORE ORIGINAL CODING puis OUI. -> (result, writer_rc)"""
+    at=menu_pick(7,menu_start(mnt,verdict)); at=menu_turn(1,at); at=menu_push(1,7,at)
+    menu_wait(r"=== dxmenu end result=",at,60)
+    return tuple(int(x) for x in re.search(r"end result=(-?\d+) writer_rc=(-?\d+)",menu_log()).groups())
 
 def full(d): return all(len(d.get(k,b""))==n for k,n in (("D0",120),("D1",132),("D2",120)))
 
@@ -287,7 +313,7 @@ if __name__=="__main__":
             "rc=%s (att 2 reconstruction impossible) inchange=%s"%(rc, before==after))
 
       # ---------- CASE 5 : menu molette ; rien n'est ecrit sans OUI ----------
-      vm.knob.announce()
+      # READY contient déjà le contrôleur annoncé et son compteur.
       menu_case("5b_menu_non_rien_ecrit", mnt, False)
       menu_case("5a_menu_oui_ecrit", mnt, True)
 
