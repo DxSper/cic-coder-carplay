@@ -1,5 +1,11 @@
 # CarPlay for BMW CIC HIGH
 
+[![Views](https://hits.sh/github.com/DxSper/cic-coder-carplay.svg?label=views)](https://hits.sh/github.com/DxSper/cic-coder-carplay/)
+[![Downloads](https://img.shields.io/github/downloads/DxSper/cic-coder-carplay/total?label=downloads)](https://github.com/DxSper/cic-coder-carplay/releases)
+[![Latest release](https://img.shields.io/github/v/release/DxSper/cic-coder-carplay)](https://github.com/DxSper/cic-coder-carplay/releases/latest)
+[![Stars](https://img.shields.io/github/stars/DxSper/cic-coder-carplay)](https://github.com/DxSper/cic-coder-carplay/stargazers)
+[![Last commit](https://img.shields.io/github/last-commit/DxSper/cic-coder-carplay)](https://github.com/DxSper/cic-coder-carplay/commits/main)
+
 Use the original iDrive knob to check six coding settings and install CarPlay
 from a FAT32 USB stick. No BimmerCode, E-Sys, ENET cable or laptop in the car.
 
