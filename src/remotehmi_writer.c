@@ -415,30 +415,56 @@ static void consume_markers(void)
 
 /* ================= state recognition ================= */
 
-/* Load the latest car backup (BACKUP/<epoch>/Cod_Master_HMI.car.bin + Signature.car.bin)
- * as the recovery target. Returns 0 on success. */
-static int load_car_backup(struct blobset *s)
+static int is_mix(const unsigned char *, const unsigned char *, const unsigned char *, long);
+
+/* A timestamp is not an identity. Only accept a verified pre-edit snapshot
+ * whose transaction explains the current state, including interrupted writes. */
+static int load_car_backup(const char *version, const unsigned char *header,
+                           const unsigned char *hmi, const unsigned char *sig,
+                           struct blobset *orig, struct blobset *target)
 {
-    char bdir[400], p[400], t[420];
-    DIR *d; struct dirent *de; struct stat st;
-    long best = -1, e;
+    const struct catalog_entry *ce = catalog_find(version);
+    unsigned char blocks[5][NCD_BLK_MAX], checked[648];
+    struct blobset s, t;
+    char bdir[320], p[640], err[128];
+    DIR *d; struct dirent *de;
+    int i, found = 0;
+    if (!ce || edit_set_validate(ce, err, sizeof err)) return RC_MISMATCH;
+    for (i = 0; i < 5; ++i)
+        if (read_n(NCD_BLK_PATH[i], blocks[i], NCD_BLK_LEN[i])) return RC_ERR;
     snprintf(bdir, sizeof bdir, "%s/BACKUP", g_usb);
     d = opendir(bdir);
-    if (!d) return -1;
+    if (!d) return errno == ENOENT ? RC_MISMATCH : RC_ERR;
     while ((de = readdir(d))) {
-        e = strtol(de->d_name, 0, 10);
-        if (e <= 0) continue;
-        snprintf(t, sizeof t, "%s/%ld/Cod_Master_HMI.car.bin", bdir, e);
-        if (stat(t, &st) != 0) continue;
-        if (e > best) best = e;
+        if (de->d_name[0] < '0' || de->d_name[0] > '9') continue;
+        snprintf(p, sizeof p, "%s/%s/Cod_Master_HMI.car.bin", bdir, de->d_name);
+        if (read_n(p, s.hmi, HMI_LEN)) continue;
+        edit_set_apply(ce, s.hmi, t.hmi);
+        if (!memcmp(s.hmi, t.hmi, HMI_LEN) || !is_mix(hmi, s.hmi, t.hmi, HMI_LEN)) continue;
+        snprintf(p, sizeof p, "%s/%s/Signature.car.bin", bdir, de->d_name);
+        if (read_n(p, s.sig, SIG_LEN)) continue;
+        if (found && !memcmp(orig, &s, sizeof s)) continue;
+        snprintf(p, sizeof p, "%s/%s/Signature.mod.bin", bdir, de->d_name);
+        if (read_n(p, t.sig, SIG_LEN)) {
+            if (errno != ENOENT) continue;
+            /* Older sticks only saved the target in last_write. */
+            snprintf(p, sizeof p, "%s/last_write/Signature.mod.bin", bdir);
+            if (read_n(p, t.sig, SIG_LEN)) continue;
+        }
+        if (!is_mix(sig, s.sig, t.sig, SIG_LEN) ||
+            ncd_reconstruct(s.hmi, blocks, header, s.sig, checked) ||
+            ncd_reconstruct(t.hmi, blocks, header, t.sig, checked)) continue;
+        if (found) {
+            lg("REVERT REFUSE : plusieurs origines possibles.");
+            closedir(d);
+            return RC_MISMATCH;
+        }
+        *orig = s;
+        *target = t;
+        found = 1;
     }
     closedir(d);
-    if (best < 0) return -1;
-    snprintf(p, sizeof p, "%s/%ld/Cod_Master_HMI.car.bin", bdir, best);
-    if (read_n(p, s->hmi, HMI_LEN)) return -1;
-    snprintf(p, sizeof p, "%s/%ld/Signature.car.bin", bdir, best);
-    if (read_n(p, s->sig, SIG_LEN)) return -1;
-    return 0;
+    return found ? RC_OK : RC_MISMATCH;
 }
 
 static int load_set(const char *subdir, const char *kind, struct blobset *s)
@@ -484,14 +510,14 @@ static void log_diff(const struct blobset *from, const struct blobset *to)
 int main(int argc, char **argv)
 {
     static unsigned char cur_hmi[HMI_LEN], cur_bak[HMI_LEN], cur_sig[SIG_LEN];
-    static struct blobset orig, mod, sets[2];   /* sets = known "mod" sets, for revert */
+    static struct blobset orig, mod;
     static struct block blk[3];
     char p[400], bdir[320], logpath[320];
     const char *usb, *mode = "plan";
     int i, rc, nmode = 0, is_armed = 0, is_write, is_write_hmi, is_write_signed, is_revert;
     char cafd_ver[16] = "";
     unsigned char cafid8[8];
-    int have_bak, have_mirror = 1, mirror_err = 0, orig_ok = 1, nsets = 0;
+    int have_bak, have_mirror = 1, orig_ok = 1;
     long ts;
 
     signal(SIGPIPE, SIG_IGN);   /* a dead parent must not kill us mid-sequence */
@@ -525,28 +551,21 @@ int main(int argc, char **argv)
     lg("------------------------------------------------------------------");
 
     /* ---- load stick artifacts (write-hmi/write-signed compute their target) ---- */
-    if (!is_write_hmi && !is_write_signed) {
-        if (is_revert) {
-            /* recovery target = the latest car backup; CFW orig is the legacy fallback */
-            if (load_car_backup(&orig) != 0 && load_set("CFW", "orig", &orig) != 0) {
-                lg("ABORT: aucune sauvegarde ni jeu orig, restauration impossible.");
-                return finish(RC_ERR);
-            }
-            if (!load_set("CFW", "mod", &sets[nsets])) ++nsets;
-            if (!load_set("BACKUP/last_write", "mod", &sets[nsets])) ++nsets;
-        } else {
-            if (load_set("CFW", "orig", &orig)) { lg("ABORT: jeu orig indisponible, aucune ecriture."); return finish(RC_ERR); }
-            if (load_set("CFW", "mod", &mod)) { lg("ABORT: jeu mod indisponible, aucune ecriture."); return finish(RC_ERR); }
-        }
+    if (!is_write_hmi && !is_write_signed && !is_revert) {
+        if (load_set("CFW", "orig", &orig)) { lg("ABORT: jeu orig indisponible, aucune ecriture."); return finish(RC_ERR); }
+        if (load_set("CFW", "mod", &mod)) { lg("ABORT: jeu mod indisponible, aucune ecriture."); return finish(RC_ERR); }
     }
 
     /* ---- read current car coding ---- */
     if (read_n(EEP_MASTER, cur_hmi, HMI_LEN)) { lg("ABORT: lecture %s impossible (%s)", EEP_MASTER, strerror(errno)); return finish(RC_ERR); }
     if (read_n(EEP_SIG,    cur_sig, SIG_LEN)) { lg("ABORT: lecture %s impossible (%s)", EEP_SIG, strerror(errno)); return finish(RC_ERR); }
     if (read_n(EEP_BACKUP, cur_bak, HMI_LEN)) {
+        if (errno != ENOENT) {
+            lg("ABORT: miroir %s illisible (%s), aucune ecriture.", EEP_BACKUP, strerror(errno));
+            return finish(RC_ERR);
+        }
         have_mirror = 0;
-        mirror_err = errno;
-        lg("WARN: miroir %s non lu (%s) : il ne sera pas touche", EEP_BACKUP, strerror(mirror_err));
+        lg("WARN: miroir %s absent : il ne sera pas touche", EEP_BACKUP);
     }
     lg("1. lecture voiture OK : Signature[0..3]=%02X %02X %02X %02X",
        cur_sig[0], cur_sig[1], cur_sig[2], cur_sig[3]);
@@ -555,6 +574,15 @@ int main(int argc, char **argv)
         lg("1. CAFD version lue : %s", cafd_ver);
     } else {
         lg("1. WARN: CAF_ID non lu (%s) : verdict sur le build seul.", strerror(errno));
+    }
+
+    if (is_revert) {
+        if (!cafd_ver[0]) { lg("REVERT REFUSE : CAF_ID illisible."); return finish(RC_ERR); }
+        rc = load_car_backup(cafd_ver, cafid8, cur_hmi, cur_sig, &orig, &mod);
+        if (rc) {
+            lg("REVERT REFUSE : %s.", rc == RC_ERR ? "lecture impossible" : "origine non verifiable ou ambigue");
+            return finish(rc);
+        }
     }
 
     /* ---- backup (ALWAYS attempted, before anything), in a directory of its own ---- */
@@ -580,14 +608,14 @@ int main(int argc, char **argv)
     if (!have_bak && !is_revert) { lg("ABORT: sauvegarde incomplete, aucune ecriture."); return finish(RC_ERR); }
 
     /* ---- compare the car with the known-good orig ---- */
-    if (!is_write_hmi) {
+    if (!is_write_hmi && !is_write_signed) {
         if (memcmp(cur_hmi, orig.hmi, HMI_LEN) != 0) { orig_ok = 0; lg("3. HMI voiture != Cod_Master_HMI.orig.bin"); }
         if (memcmp(cur_sig, orig.sig, SIG_LEN) != 0) { orig_ok = 0; lg("3. Signature voiture != Signature.orig.bin"); }
         if (orig_ok) lg("3. verif orig : la voiture correspond au jeu de reference connu (OK)");
         if (have_mirror && memcmp(cur_bak, cur_hmi, HMI_LEN) != 0)
             lg("3. WARN: le miroir Cod_Backup differe de Cod_Master");
     } else {
-        lg("3. write-hmi : pas de reference blob, la cible est calculee du bloc relu");
+        lg("3. cible calculee du bloc relu");
     }
 
     /* Master and Signature are adjacent so the pair is mismatched as briefly as
@@ -615,6 +643,10 @@ int main(int argc, char **argv)
             return finish(RC_MISMATCH);
         }
         if (v == VERDICT_DEJA_CODE) {
+            if (have_mirror && memcmp(cur_bak, cur_hmi, HMI_LEN)) {
+                lg("REFUS : miroir divergent, aucune ecriture.");
+                return finish(RC_MISMATCH);
+            }
             lg("4. DEJA CODE : saut a l'installation. Aucune ecriture.");
             return finish(RC_DRYRUN);
         }
@@ -671,6 +703,23 @@ int main(int argc, char **argv)
         }
         lg("4. 648 octets signes reconstruits (ordre + Signature coherents).");
 
+        if (v == VERDICT_DEJA_CODE && have_mirror && memcmp(cur_bak, cur_hmi, HMI_LEN)) {
+            /* Only finish an identified transaction, never overwrite an unknown mirror. */
+            if (!is_armed || !cafd_ver[0]) return finish(RC_MISMATCH);
+            rc = load_car_backup(cafd_ver, hdr8, cur_hmi, cur_sig, &orig, &mod);
+            if (rc || !same_set(cur_hmi, cur_sig, &mod) ||
+                !is_mix(cur_bak, orig.hmi, mod.hmi, HMI_LEN)) {
+                lg("REFUS : miroir divergent sans transaction reconnue.");
+                return finish(rc ? rc : RC_MISMATCH);
+            }
+            /* An interruption may have left the master pair unflushed. */
+            blk[0].want = blk[2].want = cur_hmi;
+            blk[1].want = cur_sig;
+            rc = run_sequence(blk, 3, 1);
+            if (rc == RC_OK) lg("5. miroir repare.");
+            consume_markers();
+            return finish(rc);
+        }
         if (v == VERDICT_DEJA_CODE) { lg("4. DEJA CODE (Signature coherente) : saut a l'installation. Aucune ecriture."); return finish(RC_DRYRUN); }
 
         ce = catalog_find(key);
@@ -684,6 +733,8 @@ int main(int argc, char **argv)
         mkdir(p, 0755);
         snprintf(p, sizeof p, "%s/BACKUP/last_write/Cod_Master_HMI.mod.bin", g_usb);
         if (save_file(p, mod648, HMI_LEN)) { lg("4. ABORT : copie BACKUP/last_write impossible. Aucune ecriture."); return finish(RC_ERR); }
+        snprintf(p, sizeof p, "%s/Signature.mod.bin", bdir);
+        if (save_file(p, modsig, SIG_LEN)) { lg("ABORT: cible non sauvegardee. Aucune ecriture."); return finish(RC_ERR); }
         snprintf(p, sizeof p, "%s/BACKUP/last_write/Signature.mod.bin", g_usb);
         if (save_file(p, modsig, SIG_LEN)) { lg("4. ABORT : copie BACKUP/last_write (Signature) impossible. Aucune ecriture."); return finish(RC_ERR); }
 
@@ -702,38 +753,13 @@ int main(int argc, char **argv)
 
     /* ---- REVERT mode ---- */
     if (is_revert) {
-        int coherent = orig_ok, known = orig_ok;
-        int mirror_known = !memcmp(cur_bak, orig.hmi, HMI_LEN);
-        for (i = 0; i < nsets; ++i) {
-            if (same_set(cur_hmi, cur_sig, &sets[i])) coherent = 1;
-            if (is_mix(cur_hmi, orig.hmi, sets[i].hmi, HMI_LEN) &&
-                is_mix(cur_sig, orig.sig, sets[i].sig, SIG_LEN)) known = 1;
-            if (is_mix(cur_bak, orig.hmi, sets[i].hmi, HMI_LEN)) mirror_known = 1;
-        }
-        if (!known && nsets == 0 && !memcmp(cur_sig, orig.sig, SIG_LEN)) {
-            /* No mod set to compare with, but the car still carries the orig Signature:
-             * the orig HMI is the one that goes with it. The current HMI cannot be
-             * rebuilt from the stick, so here the backup is mandatory. */
-            if (have_bak) { known = 1; lg("4. aucun jeu mod lisible ; Signature = orig : restauration de HMI orig admise"); }
-            else lg("4. aucun jeu mod lisible ET sauvegarde impossible : HMI actuel serait perdu");
-        }
-        if (!known) {
-            lg("4. REVERT REFUSE : etat voiture ni orig, ni mod, ni melange reconnu. Aucune ecriture.");
-            lg("   (cle d'un autre jeu, voiture recodee, ou jeu mod manquant dans CFW/ et BACKUP/last_write/)");
-            return finish(RC_MISMATCH);
-        }
+        int coherent = orig_ok || same_set(cur_hmi, cur_sig, &mod);
         lg("4. etat de depart reconnu : %s", orig_ok ? "orig" : coherent ? "mod" : "MELANGE / INCOHERENT");
         if (!is_armed) {
             lg("5. REVERT DRY-RUN : ecrirait le jeu orig. Aucune ecriture. (--arm pour executer)");
             return finish(RC_DRYRUN);
         }
-        if (!have_bak) {
-            lg("   WARN: sauvegarde sur cle impossible ; Master et Signature sont reconstructibles, on continue");
-            if (have_mirror && !mirror_known) {
-                blk[2].present = 0;
-                lg("   WARN: miroir au contenu inconnu et non sauvegarde : il ne sera pas touche");
-            }
-        }
+        if (!have_bak) { lg("REVERT REFUSE : sauvegarde incomplete."); return finish(RC_ERR); }
         blk[0].want = blk[2].want = orig.hmi;
         blk[1].want = orig.sig;
         lg("5. REVERT ARME : ecriture du jeu orig ...");
@@ -788,11 +814,6 @@ int main(int argc, char **argv)
         else lg("5. ARME mais ABORT : coding voiture != reference. Aucune ecriture.");
         return finish(RC_MISMATCH);
     }
-    if (!have_mirror && mirror_err != ENOENT) {
-        lg("5. ABORT : miroir present mais illisible, sauvegarde incomplete. Aucune ecriture.");
-        return finish(RC_ERR);
-    }
-
     /* ---- keep a copy of what is about to be written, for a later revert ---- */
     snprintf(p, sizeof p, "%s/BACKUP/last_write", g_usb);
     mkdir(p, 0755);
