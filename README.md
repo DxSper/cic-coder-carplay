@@ -40,6 +40,25 @@ and report what you see. Don't repeat the test to collect logs.
 Both images were rendered from the v0.2.2 menu using simulated car data.
 **CAR NOW** shows the current values, not the requested ones.
 
+## Preview: choose your phone apps
+
+**Development build only.** These screenshots come from the QNX test bench,
+not the v0.2.2 download. The bench simulates a prepared unit with both
+packages available. No phone was connected.
+
+![Development menu with Install CarPlay, Install Android Auto and Install Both](docs/images/dev-apps.png)
+
+| CarPlay display mode | Android Auto |
+|---|---|
+| ![CarPlay mode: Standard or experimental HUD test while parked](docs/images/dev-hud.png) | ![Android Auto confirmation defaults to No](docs/images/dev-android.png) |
+| Standard is the default. The HUD preview is for parked tests. | The Android Auto UI needs an already provisioned unit. |
+
+![Install Both confirmation for CarPlay and Android Auto](docs/images/dev-both.png)
+
+**Install Both** requests standard CarPlay first, then the Android Auto UI.
+Use one app at a time. The screenshots demonstrate menu navigation, not a
+completed installation.
+
 ## Will it work on my BMW?
 
 Start with the head unit, not the chassis. This project targets **CIC HIGH**,
