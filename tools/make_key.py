@@ -16,6 +16,7 @@ from encdec_sh import transform
 
 ROOT = Path(__file__).resolve().parent.parent
 MFI = ("certificate.p7b", "identity.pk8")
+USB_BINARIES = ("dx/dxmenu", "CFW/remotehmi_writer")
 
 
 def main():
@@ -26,6 +27,18 @@ def main():
     a = ap.parse_args()
     if a.out.exists() and (not a.out.is_dir() or any(a.out.iterdir())):
         ap.error("--out must be a new or empty folder")
+
+    # A clean checkout can use the template. Never mix a partial local build
+    # or stale template with the other executable.
+    built = ROOT / "out"
+    local = any((built / Path(name).name).exists() for name in USB_BINARIES)
+    for name in USB_BINARIES:
+        template = ROOT / "key" / name
+        binary = built / template.name
+        if not template.is_file() or not template.stat().st_size:
+            ap.error(f"missing or empty template binary: {name}")
+        if local and (not binary.is_file() or binary.read_bytes() != template.read_bytes()):
+            ap.error(f"build/template mismatch: {name}; run a complete SH4 build")
 
     files = {p.relative_to(ROOT / "key").as_posix(): p.read_bytes()
              for p in (ROOT / "key").rglob("*")

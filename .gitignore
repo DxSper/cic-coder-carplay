@@ -24,3 +24,9 @@ __pycache__/
 ANNOUNCE-DRAFT.md
 
 dist/
+
+# Private QNX bench. Keep only the self-contained native simulators.
+/tools/bench/*
+!/tools/bench/sim/
+/tools/bench/sim/*.log
+/tools/bench/sim/*.diff

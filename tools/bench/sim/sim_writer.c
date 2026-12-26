@@ -2,7 +2,8 @@
  * USB en memoire. Une panne est injectee a CHAQUE appel systeme, puis on tente les reprises.
  * Donnees synthetiques. Limites : le modele EEPROM (un write = debut du bloc, flush = durable)
  * vient des mesures VM ; toute violation trouvee ici se confirme sur le banc VM.
- * Build : tools/bench/sim/run.sh   exit 0 = aucune violation */
+ * Build : tools/bench/sim/run.sh   exit 0 = aucune violation
+ * Argument N [part total] : N pannes enchainees, sur les etats distincts. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdarg.h>
@@ -26,12 +27,15 @@
 #define SIGQUIT 3
 #endif
 /* ---------- systeme de fichiers en memoire ---------- */
-#define NF 160
+#ifndef NF
+#define NF 72
+#endif
 struct ent { char path[112]; unsigned char d[616], dd[616]; int len, dlen, dir, used, dur; }; /* dd/dur = contenu durable */
 static struct fs { struct ent e[NF]; } F;
 static struct { int used, e; long pos; } FD[32];
-enum { NONE, KILL, POWER, KILLMID, POWERMID, ERR1, ERR3, NOSTICK, NOEEP };
-static const char *FN[] = { "-", "tue", "courant coupe", "tue en plein write", "courant coupe en plein write", "1 erreur EIO", "3 erreurs EIO", "cle retiree", "EEPROM en panne" };
+enum { NONE, KILL, POWER, KILLMID, POWERMID, ERR1, ERR3, NOSTICK, NOEEP, FULL, SHORT1, SHORT3, LASTK = SHORT3 };
+static const char *FN[] = { "-", "tue", "courant coupe", "tue en plein write", "courant coupe en plein write", "1 erreur EIO", "3 erreurs EIO", "cle retiree", "EEPROM en panne", "cle pleine", "1 transfert partiel", "3 transferts partiels" };
+static int sh; /* le transfert en cours est coupe au tiers */
 static int f_kind, f_at, nop, last_write_op, hit; static char hit_op[180]; static long now_t;
 static void *dead[5]; static char out[16384]; static int outn;
 static int is_eep(const char *p) { return !strncmp(p, "/dev/eeprom/", 12); }
@@ -46,7 +50,7 @@ static void die(int power) {
     __builtin_longjmp(dead, 1); }
 /* 1 = cet appel doit echouer */
 static int op(const char *name, const char *p, int e, const void *b, long n) {
-    int k = nop++, bad = 0;
+    int k = nop++, bad = 0; sh = 0;
     if (f_kind == NONE || k < f_at) return 0;
     if (f_kind <= POWERMID) {
         if (k != f_at) return 0;
@@ -55,6 +59,8 @@ static int op(const char *name, const char *p, int e, const void *b, long n) {
             { int m = (int)(n / 3); memcpy(F.e[e].d, b, m); if (F.e[e].len < m) F.e[e].len = m;
               if (f_kind == POWERMID) { memcpy(F.e[e].dd, b, m); if (F.e[e].dlen < m) F.e[e].dlen = m; F.e[e].dur = 1; } } }
         die(f_kind == POWER || f_kind == POWERMID); }
+    if (f_kind == SHORT1 || f_kind == SHORT3) { if (k < f_at + (f_kind == SHORT1 ? 1 : 3) && (b || !strcmp(name, "read"))) { if (!hit) snprintf(hit_op, sizeof hit_op, "%s %s", name, p); hit = sh = 1; } return 0; }
+    if (f_kind == FULL) { if (b && !is_eep(p)) { if (!hit) snprintf(hit_op, sizeof hit_op, "%s %s", name, p); hit = 1; errno = ENOSPC; return 1; } return 0; }
     if (f_kind == ERR1) bad = k == f_at; else if (f_kind == ERR3) bad = k < f_at + 3;
     else if (f_kind == NOSTICK) bad = !is_eep(p); else if (f_kind == NOEEP) bad = is_eep(p);
     if (bad) { if (!hit) snprintf(hit_op, sizeof hit_op, "%s %s", name, p); hit = 1; errno = EIO; }
@@ -68,9 +74,9 @@ static int s_open(const char *p, int fl, ...) {
     fprintf(stderr, "sim: fuite de descripteurs\n"); exit(9); }
 #define P(fd) F.e[FD[fd].e].path
 static int s_close(int fd) { int b = op("close", P(fd), 0, 0, 0); FD[fd].used = 0; return b ? -1 : 0; }
-static long s_read(int fd, void *b, size_t n) { struct ent *x = &F.e[FD[fd].e]; long k = x->len - FD[fd].pos; if (op("read", x->path, 0, 0, 0)) return -1; if (k > (long)n) k = (long)n; if (k < 0) k = 0; memcpy(b, x->d + FD[fd].pos, k); FD[fd].pos += k; return k; }
+static long s_read(int fd, void *b, size_t n) { struct ent *x = &F.e[FD[fd].e]; long k = x->len - FD[fd].pos; if (op("read", x->path, 0, 0, 0)) return -1; if (k > (long)n) k = (long)n; if (k < 0) k = 0; if (sh) k = (k + 2) / 3; memcpy(b, x->d + FD[fd].pos, k); FD[fd].pos += k; return k; }
 static long s_write(int fd, const void *b, size_t n) { struct ent *x = &F.e[FD[fd].e]; long o = is_eep(x->path) ? 0 : FD[fd].pos;
-    if (op("write", x->path, FD[fd].e, b, (long)n)) return -1; memcpy(x->d + o, b, n); if (x->len < o + (long)n) x->len = (int)(o + n); FD[fd].pos = o + (long)n; return (long)n; }
+    if (op("write", x->path, FD[fd].e, b, (long)n)) return -1; if (sh) n = (n + 2) / 3; memcpy(x->d + o, b, n); if (x->len < o + (long)n) x->len = (int)(o + n); FD[fd].pos = o + (long)n; return (long)n; }
 static void sync_e(struct ent *x) { memcpy(x->dd, x->d, 616); x->dlen = x->len; x->dur = 1; }
 static int s_fsync(int fd) { if (op("fsync", P(fd), 0, 0, 0)) return -1; sync_e(&F.e[FD[fd].e]); return 0; }
 static int s_devctl(int fd) { if (op("flush", P(fd), 0, 0, 0)) return EIO; sync_e(&F.e[FD[fd].e]); return 0; }
@@ -132,7 +138,7 @@ static void car_make(struct car *c, unsigned seed, int customized) {
 static void car_load(const struct car *c) {
     put(EEP_MASTER, c->o, 120); put(M "ExBox", c->o + 120, 120); put(M "Audio_System", c->o + 240, 120); put(M "Telefon_Telematik_Online", c->o + 360, 80);
     put(M "System_Adjustment", c->o + 440, 100); put(M "APIX", c->o + 540, 100); put(M "CAF_ID", c->o + 640, 8); put(EEP_SIG, c->os, 132); put(EEP_BACKUP, c->o, 120); }
-static void stick_new(void) { static unsigned char z[616]; memset(&F, 0, sizeof F); mk("/u", 1); mk("/u/CFW", 1); mk("/u/key", 1); mk("/u/key/MFI", 1); put("/u/key/MFI/identity.pk8", z, 67); put("/u/key/MFI/certificate.p7b", z, 607); }
+static void stick_new(void) { static unsigned char z[616]; memset(&F, 0, sizeof F); mk("/u", 1); mk("/u/CFW", 1); mk("/u/MFI", 1); put("/u/MFI/identity.pk8", z, 67); put("/u/MFI/certificate.p7b", z, 607); }
 static const struct car *CAR = &A;
 static int blk(const char *p, const unsigned char *o, const unsigned char *c, int n, int dur) { int e = find(p); const unsigned char *d = dur ? F.e[e].dd : F.e[e].d; return !memcmp(d, o, n) ? 0 : !memcmp(d, c, n) ? 1 : 2; }
 static int state_(int dur) { return blk(EEP_MASTER, CAR->o, CAR->c, 120, dur) * 9 + blk(EEP_SIG, CAR->os, CAR->cs, 132, dur) * 3 + blk(EEP_BACKUP, CAR->o, CAR->c, 120, dur); }
@@ -166,7 +172,7 @@ static void explore(const char *pre, char m, int clock_reset) {
     static struct fs s0, s1; static const char *tails[] = { "R", "WR", "RR", "WWR", "RWR" }; const char *q; char why[200], key[200]; int total, kind, at, t, before;
     stick_new(); car_load(CAR); now_t = 1000; for (q = pre; *q; q++) { run(*q, NONE, 0); now_t += 60; }
     s0 = F; before = state_(0); run(m, NONE, 0); total = nop;
-    for (kind = KILL; kind <= NOEEP; kind++) for (at = 0; at < total; at++) {
+    for (kind = KILL; kind <= LASTK; kind++) for (at = 0; at < total; at++) {
         int rc, st; long t1; char hop[180];
         F = s0; now_t = 5000; rc = run(m, kind, at); if (!hit) continue; snprintf(hop, sizeof hop, "%s", hit_op); st = state_(0);
         if (!truth(m, rc, before, why)) { snprintf(key, 200, "[%s] %s", FN[kind], why); viol(key, "%s%c, panne au point %d (%s)", pre, m, at, hop); }
@@ -185,6 +191,36 @@ static void two_cars(long ta, long tb) { char why[200], key[200]; int rc, b;
     if (!truth('R', rc, b, why) || state_(0) != ORIG) { snprintf(key, 200, "[deux voitures, meme cle] revert de la voiture B : rc=%d", rc);
         viol(key, "sauvegarde A a t=%ld, B a t=%ld ; B finit en %s%s", ta, tb, lab(state_(0)), blk(EEP_MASTER, A.o, A.c, 120, 0) == 0 ? " = CODAGE DE LA VOITURE A" : ""); }
     CAR = &A; }
+/* ---------- pannes enchainees : largeur d'abord sur les etats DISTINCTS (cle + EEPROM) ---------- */
+#define HN (1 << 20)
+static unsigned long long HS[HN];
+static int seen(int salt) { unsigned long long h = 1469598103934665603ull + salt, *q; int i, j; const char *c;
+#define H(x) (h = (h ^ (unsigned char)(x)) * 1099511628211ull)
+    for (i = 0; i < NF; i++) { struct ent *x = &F.e[i]; if (!x->used) continue; for (c = x->path; *c; c++) H(*c); H(0); H(x->dir); H(x->dur); H(x->len); H(x->len >> 8);
+        for (j = 0; j < x->len; j++) H(x->d[j]); if (x->dur) { H(x->dlen); H(x->dlen >> 8); for (j = 0; j < x->dlen; j++) H(x->dd[j]); } }
+    if (!h) h = 1; for (i = (int)(h & (HN - 1)), j = 0; j < HN; j++, i = (i + 1) & (HN - 1)) { q = &HS[i]; if (*q == h) return 1; if (!*q) { *q = h; return 0; } }
+    fprintf(stderr, "sim: table des etats pleine\n"); exit(9); }
+struct node { struct fs f; char how[300]; };
+/* cle ecrite par l'ancien writer : pas de Signature.mod.bin a cote de la sauvegarde */
+static void legacy(void) { int i; size_t n; for (i = 0; i < NF; i++) if (F.e[i].used && !strncmp(F.e[i].path, "/u/BACKUP/", 10) && F.e[i].path[10] >= '0' && F.e[i].path[10] <= '9' && (n = strlen(F.e[i].path)) > 18 && !strcmp(F.e[i].path + n - 17, "Signature.mod.bin")) F.e[i].used = 0; }
+static long deep(int depth, int old, int shard, int nsh) {
+    static const char *tails[] = { "R", "WR" }; static struct fs s1; struct node *cur, *nxt; int nc = 1, nn, cap, lv, i, k, at, total, t, before; long uniq = 0; const char *q, *m; char why[200], key[200], how[300];
+    memset(HS, 0, sizeof HS); cur = malloc(sizeof *cur); stick_new(); car_load(CAR); cur[0].f = F; cur[0].how[0] = 0;
+    for (lv = 1; lv <= depth; lv++) { cap = 64; nn = 0; nxt = malloc(cap * sizeof *nxt);
+        for (i = 0; i < nc; i++) { if (lv == depth && i % nsh != shard) continue;
+          for (m = "WR"; *m; m++) { F = cur[i].f; before = state_(0); now_t = lv * 1000; run(*m, NONE, 0); total = nop;
+            for (k = NONE; k <= LASTK; k++) for (at = 0; at < (k ? total : 1); at++) { int rc;
+                F = cur[i].f; now_t = lv * 1000; rc = run(*m, k, at); if (k && !hit) continue;
+                snprintf(how, sizeof how, "%s%s%c", cur[i].how, lv > 1 ? " ; " : "", *m); if (k) snprintf(how + strlen(how), sizeof how - strlen(how), " %s @%d (%.60s)", FN[k], at, hit_op);
+                if (!truth(*m, rc, before, why)) { snprintf(key, 200, "[%d pannes%s] %s", lv, old ? ", vieille cle" : "", why); viol(key, "%s", how); }
+                if (old && lv == 1) legacy();
+                if (seen(0)) continue; uniq++; s1 = F;
+                for (t = 0; t < 2; t++) { int r = 0, b; F = s1; now_t = 100000;
+                    for (q = tails[t]; *q; q++, now_t += 60) { b = state_(0); r = run(*q, NONE, 0); if (!truth(*q, r, b, why)) { snprintf(key, 200, "[reprise, %d pannes%s] %s", lv, old ? ", vieille cle" : "", why); viol(key, "%s ; puis %s", how, tails[t]); } }
+                    if (state_(0) != ORIG) { int z = state_(0); F = s1; snprintf(key, 200, "[final, %d pannes%s] %s ne restaure pas : rc=%d", lv, old ? ", vieille cle" : "", tails[t], r); viol(key, "%s -> %s ; puis %s -> %s", how, lab(state_(0)), tails[t], lab(z)); } }
+                if (lv < depth) { if (nn == cap) nxt = realloc(nxt, (cap *= 2) * sizeof *nxt); nxt[nn].f = s1; snprintf(nxt[nn].how, 300, "%s", how); nn++; } } } }
+        free(cur); cur = nxt; nc = nn; }
+    free(cur); return uniq; }
 int main(int ac, char **av) {
     int i, j, n; clock_t t0 = clock(); double s; car_make(&A, 1, 0); car_make(&B2, 2, 0); setvbuf(stdout, 0, _IONBF, 0);
     {
@@ -208,12 +244,14 @@ int main(int ac, char **av) {
     stick_new(); car_load(&A); now_t = 1; if (state_(0) != ORIG || run('W', NONE, 0) != 0 || state_(0) != CODE) { printf("SIM INVALIDE : codage nominal\n%s\n", out); return 9; }
     now_t = 2; if (run('R', NONE, 0) != 0 || state_(0) != ORIG) { printf("SIM INVALIDE : revert nominal\n%s\n", out); return 9; }
     /* toutes les suites de 1 a 6 lancements, horloge avant / figee / arriere */
+    if (ac > 1) { int d = atoi(av[1]), sd = ac > 3 ? atoi(av[2]) : 0, ns = ac > 3 ? atoi(av[3]) : 1; long u = deep(d, 0, sd, ns), v = deep(d, 1, sd, ns); printf("profondeur %d : %ld + %ld etats distincts\n", d, u, v); goto end; }
     for (n = 1; n <= 6; n++) for (i = 0; i < 1 << n; i++) { char q[8]; for (j = 0; j < n; j++) q[j] = i >> j & 1 ? 'R' : 'W'; q[n] = 0; plain(q, 60); plain(q, 0); plain(q, -60); }
     two_cars(1000, 2000); two_cars(2000, 1000); two_cars(1000, 1000);
     /* B identique a A sauf un octet HMI non code */
     B2 = A; B2.o[100] ^= 0x11; ncd_sign_132(B2.o, B2.os); ncd_apply_and_sign(B2.o, catalog_find("007_006_059"), B2.c, B2.cs);
     two_cars(1000, 2000); two_cars(2000, 1000); two_cars(1000, 1000);
     for (i = 0; i < 2; i++) { explore("", 'W', i); explore("W", 'R', i); explore("W", 'W', i); explore("WR", 'W', i); }
+end:
     s = (double)(clock() - t0) / CLOCKS_PER_SEC;
     for (i = 0; i < nv; i++) printf("%7ld x %s\n            ex: %s\n", V[i].n, V[i].key, V[i].ex);
     printf("%ld lancements du writer en %.1f s (%.0f/s) ; %d famille(s) de violation\n", runs, s, runs / (s > 0 ? s : 1), nv); (void)ac; (void)av;

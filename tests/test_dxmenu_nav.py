@@ -5,7 +5,7 @@ Replique les regles de la boucle (rotation, appui, confirmation), sans VM ni mol
 Lancer : python -I test_dxmenu_nav.py   (sortie 0 si ALL PASS, 1 sinon)
 """
 import sys
-NOPT = 5
+NOPT = 6
 APPLY, RESTORE, REMOVE, CANCEL = range(NOPT, NOPT + 4)
 
 class Menu:
@@ -41,17 +41,20 @@ def main():
     def go(m, *ev):
         for e in ev: m.push() if e == 'p' else m.turn(e)
         return m
-    chk(go(Menu(), 5, 'p').state == 'CONFIRM', "APPLY ouvre la confirmation, n'ecrit pas")
-    chk(go(Menu(), 5, 'p', 'p').state == 'MENU', "2e appui sans tourner = NON (defaut)")
-    chk(go(Menu(), 5, 'p', 1, 'p').out == APPLY, "OUI explicite -> ecriture")
-    chk(go(Menu(), 5, 'p', 1, -1, 'p').out is None, "OUI puis retour sur NON -> rien")
-    chk(go(Menu(), 6, 'p', 1, 'p').out == RESTORE, "RESTORE + OUI -> revert")
-    m = go(Menu(), 7, 'p'); chk(m.state == 'DONE' and m.out is None, "CANCEL")
-    chk(go(Menu(), 50).sel == 7 and go(Menu(), 3, -50).sel == 0, "butees haut/bas, pas de bouclage")
-    m = go(Menu(), 2, 'p', 3, 'p'); chk(m.state == 'MENU' and m.note and m.want[2] == 0, "option OFF -> APPLY refuse")
-    m = go(Menu(), 2, 'p', 'p', 3, 'p'); chk(m.state == 'CONFIRM', "option remise ON -> APPLY accepte")
-    chk(go(Menu(True), 7, 'p', 1, 'p').out == REMOVE, "variante CarPlay : REMOVE CARPLAY")
-    m = go(Menu(True), 8, 'p'); chk(m.state == 'DONE' and m.out is None, "variante CarPlay : CANCEL")
+    chk(go(Menu(), 6, 'p').state == 'CONFIRM', "APPLY ouvre la confirmation, n'ecrit pas")
+    chk(go(Menu(), 6, 'p', 'p').state == 'MENU', "2e appui sans tourner = NON (defaut)")
+    chk(go(Menu(), 6, 'p', 1, 'p').out == APPLY, "OUI explicite -> ecriture")
+    chk(go(Menu(), 6, 'p', 1, -1, 'p').out is None, "OUI puis retour sur NON -> rien")
+    chk(go(Menu(), 7, 'p', 1, 'p').out == RESTORE, "RESTORE + OUI -> revert")
+    m = go(Menu(), 8, 'p'); chk(m.state == 'DONE' and m.out is None, "CANCEL")
+    chk(go(Menu(), 50).sel == 8 and go(Menu(), 3, -50).sel == 0, "butees haut/bas, pas de bouclage")
+    for option in range(6):
+        m = go(Menu(), option, 'p', 6-option, 'p')
+        chk(m.state == 'MENU' and m.note and m.want[option] == 0, f"option {option} OFF -> APPLY refuse")
+        m = go(Menu(), option, 'p', 'p', 6-option, 'p')
+        chk(m.state == 'CONFIRM', f"option {option} remise ON -> APPLY accepte")
+    chk(go(Menu(True), 8, 'p', 1, 'p').out == REMOVE, "variante CarPlay : REMOVE CARPLAY")
+    m = go(Menu(True), 9, 'p'); chk(m.state == 'DONE' and m.out is None, "variante CarPlay : CANCEL")
     chk(turn_delta(0x1001, 0x1000) == 1 and turn_delta(0xffff, 0) == -1 and turn_delta(0, 0xffff) == 1, "position 16 bits, passage par zero")
     chk(turn_delta(0x2000, 0x1000) == 0, "saut aberrant ignore")
     chk(is_push((1, 0, 0x1e, 1)) and not is_push((1, 0, 0, 1)) and not is_push((1, 1, 0x1d, 0)) and not is_push((0, 0, 0x1e, 1)), "appui molette seul : ni MENU, ni inclinaison, ni relachement")

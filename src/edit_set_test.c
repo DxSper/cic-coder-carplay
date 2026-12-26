@@ -26,8 +26,9 @@ static void expect_invalid(const char *what, int rc, const char *err)
     else printf("ok   %s -> %s\n", what, err);
 }
 
-int main(void)
+int main(int argc, char **argv)
 {
+    const char *usb = argc > 1 ? argv[1] : "key";
     char err[128];
     int i;
 
@@ -122,8 +123,8 @@ int main(void)
         else { failures++; printf("FAIL entry sans temoins: %s\n", err); }
     }
 
-    if (carplay_prereq_ok("."))
-        printf("ok   MFi prereq present + intact\n");
+    if (carplay_prereq_ok(usb))
+        printf("ok   MFi files at USB root with expected sizes\n");
     else { failures++; printf("FAIL MFi prereq present\n"); }
     if (!carplay_prereq_ok(""))
         printf("ok   MFi prereq empty usb -> absent\n");
@@ -154,13 +155,13 @@ int main(void)
         unsigned char ok_sig[4] = { 0x00, 0x00, 0x00, 0x20 };
         memset(cur, 0, sizeof cur);
         cur[19] = 0x44;
-        if (verdict_gate("B1107-501-1123S", cur, bad_sig, ".", target, err, sizeof err) == VERDICT_INCOMPATIBLE && strstr(err, "Signature non valide"))
+        if (verdict_gate("B1107-501-1123S", cur, bad_sig, usb, target, err, sizeof err) == VERDICT_INCOMPATIBLE && strstr(err, "Signature non valide"))
             printf("ok   verdict gate signature non valide -> %s\n", err);
         else { failures++; printf("FAIL verdict gate signature non valide: %s\n", err); }
         if (verdict_gate("B1107-501-1123S", cur, ok_sig, "", target, err, sizeof err) == VERDICT_INCOMPATIBLE && strstr(err, "MFi"))
             printf("ok   verdict gate missing MFi -> %s\n", err);
         else { failures++; printf("FAIL verdict gate missing MFi: %s\n", err); }
-        if (verdict_gate("B1107-501-1123S", cur, ok_sig, ".", target, err, sizeof err) == VERDICT_COMPATIBLE)
+        if (verdict_gate("B1107-501-1123S", cur, ok_sig, usb, target, err, sizeof err) == VERDICT_COMPATIBLE)
             printf("ok   verdict gate compatible (witnesses + signature + MFi)\n");
         else { failures++; printf("FAIL verdict gate compatible: %s\n", err); }
     }
@@ -169,7 +170,7 @@ int main(void)
         unsigned char ok_sig[4] = { 0x00, 0x00, 0x00, 0x20 };
         memset(cur, 0, sizeof cur);
         cur[19] = 0x20;   /* REMOTE_HMI hors valeurs plausibles */
-        if (verdict_gate("B1107-501-1123S", cur, ok_sig, ".", target, err, sizeof err) == VERDICT_INCOMPATIBLE && strstr(err, "REMOTE_HMI"))
+        if (verdict_gate("B1107-501-1123S", cur, ok_sig, usb, target, err, sizeof err) == VERDICT_INCOMPATIBLE && strstr(err, "REMOTE_HMI"))
             printf("ok   verdict gate witness hors valeurs -> %s\n", err);
         else { failures++; printf("FAIL verdict gate witness hors valeurs: %s\n", err); }
     }

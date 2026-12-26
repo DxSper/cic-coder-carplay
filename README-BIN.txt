@@ -6,14 +6,12 @@ repo (src/); their SHA256 are in SHA256SUMS -- rebuild with tools/build.sh and c
   dxknob_probe      READ-ONLY probe: reports your HmiMain build and whether it's supported.
                     Writes nothing to the car.
   dxmenu            the on-screen menu (driven by the iDrive knob).
-  remotehmi_writer  the coding writer. Disarmed by default; writes only your car's own
-                    pre-signed coding, refuses on mismatch, backs up and can roll back.
+  remotehmi_writer  the coding writer. APPLY edits six settings in the block read
+                    from the CIC, preserving unrelated settings.
 
 THESE BINARIES ARE NOT A PLUG-AND-PLAY STICK BY THEMSELVES.
-To code + install CarPlay you still must add yourself:
-  - your car's own pre-signed coding set (Cod_Master_HMI.*.bin, Signature.*.bin)
-  - the MFi identity (certificate.p7b, identity.pk8)
-Assemble a stick with: python tools/make_key.py --coding ... --mfi ... --out ... --arm
+The stick template includes the menu and installer. No car-specific coding files
+are required. Arming makes APPLY eligible; only YES on the knob confirms it.
 See README.md and TUTORIAL.md.
 
 SAFETY: writing a CIC's EEPROM can brick it. At your own risk, on a car you own.

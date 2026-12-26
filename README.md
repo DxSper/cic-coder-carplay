@@ -14,8 +14,8 @@ no ENET cable, no E-Sys. Coding and the CarPlay install both go over USB.
 
 > Covers **CIC HIGH** across F-series and late E-series: the stick matches your car's **CAFD
 > version** against a 74-version catalogue (see [COMPATIBILITY.md](COMPATIBILITY.md)). The
-> on-stick re-sign is byte-for-byte verified against a real car's Signature and the write is
-> bench-validated; power-cycle persistence on a real car is the one open item.
+> catalogue describes coding layouts. It does not certify knob support, installation or
+> power-cycle persistence on every unit.
 > **A failed EEPROM write can brick the unit. Use at your own risk.**
 
 ## What's on the stick
@@ -30,11 +30,13 @@ the menu appears on the display and you drive it with the iDrive knob.
 | `src/dxknob_probe.c` | read-only knob/version probe (writes nothing; for compatibility checks) |
 | `src/copie_scr.src.sh` | the script the car runs when the stick is inserted (readable form) |
 | `key/` | the stick template, with CarPlay 2027.1.43 — no car data, not armed |
-| `tools/make_key.py` | builds a ready stick from the template plus your own private files |
+| `tools/make_key.py` | assembles the stick from `key/`; no vehicle coding files required |
 | `tools/make_release.py` | builds the plug-and-play release zip (stick + SHA256SUMS) |
 | `key/tutorial.txt` | short quick-start that ships on every stick |
 | `tools/build.sh` | compiles the menu and the writer (QNX 6.3.2 SH4 toolchain) |
-| `tests/` | offline test of the menu navigation |
+| `tools/ci-host.sh` | runs the offline checks, including the native simulators |
+| `tools/bench/sim/` | synthetic writer and menu simulations, no private VM |
+| `tests/` | offline navigation model for all six options |
 
 ## Source vs. what runs on the stick
 
@@ -46,11 +48,11 @@ Two things are treated specially:
 
 - **Your coding and its signature** (`Cod_Master_HMI.*.bin`, `Signature.*.bin`) are **never**
   committed: they are specific to one car. Never use another car's.
-- **The MFi identity** (`certificate.p7b`, `identity.pk8`) is **bundled** in `key/MFI/` so a
-  stick connects out of the box. It is a shared experimental identity from the public
+- **The MFi identity** (`certificate.p7b`, `identity.pk8`) is **bundled** in `key/MFI/`.
+  It is a shared experimental identity from the public
   [DiPlay 0.2.6](https://github.com/shihabal3amri/DiPlay/releases/tag/v0.2.6) APK — see
-  `key/MFI/SOURCE.txt`. It is **not** an Apple-issued certificate and Apple may stop trusting
-  it at any time; if you have your own identity, pass `--mfi YOUR_DIR` to `make_key.py`.
+  `key/MFI/SOURCE.txt`. It was **not issued to us**. Its presence does not guarantee
+  authentication. The prerequisite check tests file sizes, not certificate validity.
 
 `.gitignore` blocks the car-specific coding and the BMW firmware files.
 
@@ -65,7 +67,9 @@ CIC_LIBS=/path/to/your/cic/libs tools/build.sh
 ```
 
 Needs the QNX 6.3.2 SH4 toolchain and two libraries copied from your own CIC (`libgf.so.1` and
-the layer-manager client). Output goes to `out/`.
+the layer-manager client). Output goes to `out/`. A full build also refreshes
+`key/dx/dxmenu` and `key/CFW/remotehmi_writer` and compares them byte for byte.
+Without `CIC_LIBS`, the build skips the menu and leaves `key/` unchanged.
 
 ## Make a stick
 
@@ -73,10 +77,17 @@ the layer-manager client). Output goes to `out/`.
 python tools/make_key.py --out OUT_DIR --arm
 ```
 
-`--mfi MFI_DIR` is optional: without it the bundled identity in `key/MFI/` is used, so CarPlay
-connects without you supplying anything. Copy the contents of `OUT_DIR` to the root of a FAT32
-stick. Without `--arm` the menu shows but nothing is written. With `--arm`, exactly one write
-attempt is allowed. In-car steps are in `key/README-INSTALL.txt`.
+`--mfi MFI_DIR` is optional. Copy the contents of `OUT_DIR` to the root of a FAT32 stick.
+`--arm` makes APPLY eligible for a coding attempt. It does not confirm the action.
+See [Safety](#safety) and `key/README-INSTALL.txt`.
+
+`make_key.py` uses `key/`. If either local executable exists in `out/`, both
+must match the template. The release builder requires both, reopens the ZIP,
+checks its entries and records both binary hashes in `build-log.txt`.
+
+The USB root corresponds to the **contents** of the `key/` template. The menu,
+writer and installer all look for `MFI/` at that root. The menu and writer check
+file type and size, not whether an iPhone will accept the identity.
 
 To publish a release zip users unzip straight onto a FAT32 stick:
 
@@ -86,10 +97,9 @@ python tools/make_release.py --version 0.2.1 --out dist --arm
 
 produces `dist/cic-coder-carplay-stick-v0.2.1.zip` + `SHA256SUMS` + `build-log.txt`.
 
-On a car that is not in the supported list the stick writes nothing: it saves
-`LOGS/CICINFO.TXT`, the menu and writer logs, and the car's coding blocks under `BACKUP/`, and
-writes `SEND-LOGS.txt` telling the user which files to send. Those logs are how a build gets
-added.
+An unsupported version blocks APPLY before any EEPROM write. The launcher can collect
+diagnostic logs on USB. A menu refusal may occur before a backup exists. Keep backups
+private and redact identifiers from any log excerpts you share.
 
 ## Compatibility
 
@@ -100,22 +110,40 @@ specific body. The stick reads the car's **CAFD version** and matches it against
 
 - **74 versions catalogued** (all sharing the same 6-parameter coding), from `006_003_006` to
   `007_056_119`. On a version that is absent the stick refuses and saves logs.
-- **Proven:** the edit-set per version (byte-level PSdzData evidence), the on-stick re-sign
-  (byte-for-byte against a real car's Signature), and the write + rollback (emulated bench).
-- **Open:** power-cycle persistence on a real car.
+- **Bench evidence:** write and rollback on an emulated unit. The version sweep varies
+  the CAFD header on one F30 baseline; it does not exercise 74 independent vehicle dumps.
+- **Open:** controller support on other builds and persistence after a real power cycle.
 - **Community reports (unverified):** an F11 got CarPlay without the owner coding it (factory
   coding may already have `REMOTE_HMI` aktiv). On the oldest `09` firmware the USB driver can
   hang and needs a power-cycle.
 
 If your CAFD version isn't in the catalogue, the probe + log procedure is in the discussion thread.
 
+## Tests
+
+Run `bash tools/ci-host.sh` from the repository root. See
+[Validation](docs/VALIDATION.md) for dependencies, what the tests exercise and
+which results require the private QNX bench.
+
 ## Safety
 
-- disarmed by default, with a "YES" confirmation on the knob;
-- refuses if the car's coding isn't the expected reference;
-- backup written to the stick and read back before the first byte;
-- read-back after writing, automatic rollback on failure;
-- "Restore original coding" works even from a disarmed stick.
+**APPLY starts with your CIC's current 120-byte HMI block.** Only the masks for
+`REMOTE_HMI`, `A4A`, `TERMINAL_UI`, `A4A_REMOTE_APPS`, `CONNECTED_DRIVE` and `SVS`
+change. Other settings are preserved, even on a byte shared with one of these fields.
+
+- **Compatibility:** an unknown CAFD version, an out-of-range witness, inconsistent
+  coding or an unavailable required read blocks coding. A different unrelated setting
+  is not a reason to refuse. The current writer reads EEPROM directly.
+- **Armed means eligible.** The USB marker permits one APPLY write attempt. It
+  does not override the compatibility, signature, installation or backup checks.
+- **YES is the human decision.** The confirmation page starts on NO. Selecting
+  APPLY alone does not write. Turn to YES and press the knob to confirm.
+- **Recovery:** the writer saves and rereads a backup before writing, verifies the
+  result and attempts rollback on failure. RESTORE has its own confirmation and
+  needs an unambiguous backup for the current coding, not the APPLY marker.
+- **Already coded:** a consistent target needs no coding write. Immediate read-back
+  does not prove persistence. The current launcher can start installation before a
+  power cycle.
 
 ## Licences and credits
 

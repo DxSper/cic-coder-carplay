@@ -15,7 +15,7 @@ PAY="$USB/CPL"
 LOG="$USB/CPLINSTALL.TXT"
 PLUG=/mnt/EFS_RO/Hmi/data/ro/Plugins
 V=/tmp/cpl_dspload
-[ -d "$PAY" ] || exit 0
+[ -f "$PAY/install.sh" ] || { echo "CPL_NO_PAYLOAD" >>"$LOG"; exit 80; }
 VER=
 [ -f "$USB/VERSION" ] && read VER <"$USB/VERSION"
 echo "CarPlay installer ${VER:-(no VERSION on the stick)}" >"$LOG" || exit 80
@@ -80,19 +80,22 @@ inst() {
 }
 
 CPL_FAILED=0
-. "$PAY/install.sh"
+. "$PAY/install.sh" || CPL_FAILED=1
 
 flush
+if [ "$CPL_FAILED" = 1 ]; then
+    echo "STOPPED_ON_AN_ERROR"
+    exit 82
+fi
 if [ "$CHANGED" = 1 ]; then
     echo "INSTALLED_REBOOTING"
-    if [ "$CPL_FAILED" = 1 ]; then prog "ERR NOT COMPLETE - SEE CPLINSTALL.TXT"; else prog "100 DONE - THE CIC RESTARTS NOW"; fi
+    prog "100 DONE - THE CIC RESTARTS NOW"
     sleep 4
     flush
-    "$V" sysreboot
+    "$V" sysreboot || exit 83
 else
-    # upstream #114: say it when the install stopped on an error, not "up to date"
-    if [ "$CPL_FAILED" = 1 ]; then echo "STOPPED_ON_AN_ERROR"; else echo "UP_TO_DATE_NO_REBOOT"; fi
-    if [ "$CPL_FAILED" = 1 ]; then prog "ERR FAILED - SEE CPLINSTALL.TXT"; else prog "100 UP TO DATE - REMOVE THE STICK"; fi
+    echo "UP_TO_DATE_NO_REBOOT"
+    prog "100 UP TO DATE - REMOVE THE STICK"
 fi
 flush
 exit 0

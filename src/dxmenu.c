@@ -303,7 +303,9 @@ static int knob_poll(int *turn,int *pushed){
     if(down || *pushed){
         if(g_release_polls) *pushed=0;
         g_release_polls=3;
-    } else if(g_release_polls) g_release_polls--;
+    } else if(g_release_polls){
+        if(--g_release_polls==0) L("knob released and ready\n");
+    }
     return 0;
 }
 
@@ -446,7 +448,11 @@ int main(int argc,char**argv){
         if((more=ev_get(&e))){ turn=e.turn; pushed=e.push; t_act=now(); dirty=1;
             L("knob turn=%d push=%d state=%d sel=%d\n",turn,pushed,st,sel);
             /* only what was done while looking at the current page counts on that page */
-            if(st!=S_MENU && (st_drawn!=st || e.t<t_page+0.3)){ L("ignored: made before this page was visible\n"); turn=pushed=0; } }
+            /* NO can return to the menu with more gestures queued. Do not let
+             * them reopen a different action under the old confirmation. */
+            if(st_drawn!=st || e.t<t_page+(st==S_MENU?0.0:0.3)){
+                L("ignored: made before this page was visible\n"); turn=pushed=0;
+            } }
         if(st==S_MENU){
             if(turn){ sel+=turn; if(sel<0) sel=0; if(sel>=NROW) sel=NROW-1; note=""; }
             else if(pushed){       /* a push in the same poll as a turn is ambiguous: ignored */

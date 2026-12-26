@@ -9,8 +9,8 @@ run anything that writes your CIC's EEPROM.
 | Source code | **Public**, auditable, builds reproducibly | **Private / closed** |
 | Coding it applies | Declarative edit-set, computed from **your car's own block** | Handles coding for you (closed tooling) |
 | BMW signature | Re-signed on the stick (RSA-1024 key `000003FC`, verified byte-for-byte against the car) | Produced by its own closed tooling |
-| Arming | **Disarmed by default**, marker-gated, one write attempt | Not independently verifiable (closed) |
-| On a coding mismatch | **Refuses, writes nothing** | Not independently verifiable (closed) |
+| Arming | Marker makes APPLY eligible; YES on the knob confirms it | Not independently verifiable (closed) |
+| Unrelated settings | Preserved; not a reason to refuse APPLY | Not independently verifiable (closed) |
 | Backup / rollback | **Backup read back before writing; auto-rollback on failure** | Not independently verifiable (closed) |
 | Unknown HmiMain build | **Clean on-screen refusal, writes nothing** | — |
 | Supported cars/builds | **CIC HIGH; 74 CAFD versions in the catalogue (1 car-verified), keyed by the CAFD version** | More models/builds (mature) |
@@ -21,13 +21,10 @@ run anything that writes your CIC's EEPROM.
   binaries yourself (`tools/build.sh`) and check them against the published SHA256. With a
   closed tool you have to trust it. Neither is automatically safer — but only one is auditable.
 
-- **Declarative coding.** The stick reads your car's actual block and computes the target from
-  a declarative edit-set (offset / mask / value / build ranges), then writes only the bits the
-  masks cover. It refuses when your build isn't in the catalog, the witness fields don't match,
-  or the state is inconsistent — not because your coding differs from a fixed reference. The
-  one open question is the BMW signature: a P1 test on the verified F30 (write, cycle contact,
-  re-read) decides whether the car re-verifies it — branch A, the edit-set alone suffices;
-  branch B, signing happens off-stick; branch C, refusal.
+- **Declarative coding.** APPLY computes the target from the current HMI block. Only
+  the six field masks change. Missing catalogue entries, invalid witnesses, inconsistent
+  coding and unavailable required reads block coding. The writer also checks the
+  installation prerequisites and the backup. See [Safety](README.md#safety).
 
 - **Coverage.** One verified build today (F30 `B1107-501-1123S`); the F10 write path is
   validated on the bench. Coverage grows by adding catalog entries and a runtime knob scan,

@@ -17,6 +17,9 @@ import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from make_key import USB_BINARIES
+
 ROOT = Path(__file__).resolve().parent.parent
 
 
@@ -27,6 +30,9 @@ def main():
     ap.add_argument("--arm", action="store_true")
     a = ap.parse_args()
 
+    for name in USB_BINARIES:
+        if not (ROOT / "out" / Path(name).name).is_file():
+            ap.error("release requires a complete SH4 build in out/")
     a.out.mkdir(parents=True, exist_ok=True)
     zipname = a.out / f"cic-coder-carplay-stick-v{a.version}.zip"
 
@@ -39,11 +45,23 @@ def main():
         subprocess.run(cmd, check=True)
 
         nfiles = 0
-        with zipfile.ZipFile(zipname, "w", zipfile.ZIP_DEFLATED) as z:
+        candidate = Path(td) / zipname.name
+        with zipfile.ZipFile(candidate, "w", zipfile.ZIP_DEFLATED) as z:
             for p in sorted(stick.rglob("*")):
                 if p.is_file():
                     z.write(p, p.relative_to(stick).as_posix())
                     nfiles += 1
+        hashes = []
+        with zipfile.ZipFile(candidate) as z:
+            bad = z.testzip()
+            if bad is not None:
+                ap.error(f"bad archive entry: {bad}")
+            for name in USB_BINARIES:
+                payload = z.read(name)
+                if payload != (ROOT / "out" / Path(name).name).read_bytes():
+                    ap.error(f"archive/build mismatch: {name}")
+                hashes.append(f"{hashlib.sha256(payload).hexdigest()}  {name}\n")
+        zipname.write_bytes(candidate.read_bytes())
 
     sha = hashlib.sha256(zipname.read_bytes()).hexdigest()
     (a.out / "SHA256SUMS").write_text(f"{sha}  {zipname.name}\n")
@@ -52,7 +70,7 @@ def main():
         f"built: {datetime.now(timezone.utc).isoformat()}\n"
         f"arm: {'yes (one write attempt)' if a.arm else 'no'}\n"
         f"files: {nfiles}\n"
-        f"sha256: {sha}\n")
+        f"sha256: {sha}\n" + "".join(hashes))
     print(f"{zipname}  ({sha})")
 
 

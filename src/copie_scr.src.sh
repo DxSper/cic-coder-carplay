@@ -79,7 +79,13 @@ EOF
 
 # 10 = codage ecrit et relu, 12 = deja code ; 14 = retrait ; sinon : refus/echec
 case "$rc" in
-10|12) echo "CarPlay : installation" >> "$LOG" 2>&1; ksh "$USB/carplay/install.sh" ;;
+10|12) echo "CarPlay : installation" >> "$LOG" 2>&1
+       ksh "$USB/carplay/install.sh" || {
+         install_rc=$?
+         echo "CarPlay : installation incomplete rc=$install_rc" >> "$LOG" 2>&1
+         sync 2>/dev/null
+         exit 1
+       } ;;
 14)    echo "CarPlay : retrait" >> "$LOG" 2>&1; ksh "$USB/carplay/remove.sh" ;;
 *)     echo "rc=$rc : rien d'ecrit, collecte des logs" >> "$LOG" 2>&1; collect_logs ;;
 esac

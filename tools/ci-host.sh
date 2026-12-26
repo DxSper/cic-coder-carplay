@@ -1,11 +1,20 @@
 #!/bin/sh
-# Host merge gate: run the host unit tests (edit-set/verdict + signer/reconstruction).
+# Host checks only. No QNX guest, vehicle dump or real MFi identity required.
 # Usage: bash tools/ci-host.sh
 set -e
 cd "$(dirname "$0")/.."
 GCC=${GCC:-gcc}
-"$GCC" -std=gnu99 -Wall -O2 -Isrc src/edit_set_test.c -o /tmp/edit_set_test
-/tmp/edit_set_test
-"$GCC" -std=gnu99 -Wall -O2 -Isrc src/ncd_sign_test.c -o /tmp/ncd_sign_test
-/tmp/ncd_sign_test
+T=$(mktemp -d)
+trap 'rm -rf "$T"' EXIT
+mkdir "$T/MFI"
+# Nonfunctional size fixtures for the prerequisite checks.
+dd if=/dev/zero of="$T/MFI/identity.pk8" bs=67 count=1 status=none
+dd if=/dev/zero of="$T/MFI/certificate.p7b" bs=607 count=1 status=none
+"$GCC" -std=gnu99 -Wall -O2 -Isrc src/edit_set_test.c -o "$T/edit_set_test"
+"$T/edit_set_test" "$T"
+"$GCC" -std=gnu99 -Wall -O2 -Isrc src/ncd_sign_test.c -o "$T/ncd_sign_test"
+"$T/ncd_sign_test"
+"${PYTHON:-python}" -I -B tests/test_dxmenu_nav.py
+sh tools/bench/sim/run_menu.sh
+sh tools/bench/sim/run.sh
 echo "ci-host: green"
