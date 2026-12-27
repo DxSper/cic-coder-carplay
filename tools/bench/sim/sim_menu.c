@@ -66,8 +66,34 @@ static const char *s_env(const char *n) {
     if(!strcmp(n,"DXMENU_DIRECT_INSTALL")) return "0";
     return car && !strcmp(n, "DXMENU_CARPLAY") ? "1" : 0;
 }
-static FILE *s_fopen(const char *p) { if (!car) return 0; if (strstr(p, "Cod_Backup/HMI")) return (FILE *)B_mir; if (strstr(p, "Cod_Master/HMI")) return (FILE *)B_hmi; if (strstr(p, "Signature")) return (FILE *)B_sig; if (strstr(p, "CAF_ID")) return (FILE *)B_caf; return 0; }
-static size_t s_fread(void *b, size_t n, FILE *f) { if (bad_read && T > 5) { n /= 2; cut = 1; } memcpy(b, f, n); return n; }
+enum repeat_case { SAME, KNOWN, OTHER_HEADER, SHORT_CAF, NO_CAF, NO_MIRROR, BAD_MIRROR, SHORT_MIRROR };
+static enum repeat_case repeat;
+static FILE *refusal_log;
+static int caf_opens;
+static unsigned char second_caf[8];
+static FILE *s_fopen(const char *p) {
+    if (!car) return 0;
+    if (!strcmp(p, RAMLOG)) return refusal_log;
+    if (strstr(p, "Cod_Backup/HMI")) {
+        if (refusal_log && repeat==NO_MIRROR) { errno=ENOENT; return NULL; }
+        return (FILE *)B_mir;
+    }
+    if (strstr(p, "Cod_Master/HMI")) return (FILE *)B_hmi;
+    if (strstr(p, "Signature")) return (FILE *)B_sig;
+    if (strstr(p, "CAF_ID")) {
+        if (!refusal_log || ++caf_opens==1) return (FILE *)B_caf;
+        if (repeat==NO_CAF) { errno=ENOENT; return NULL; }
+        return (FILE *)second_caf;
+    }
+    return 0;
+}
+static size_t s_fread(void *b, size_t n, FILE *f) {
+    if (bad_read && T > 5) { n /= 2; cut = 1; }
+    if (refusal_log && ((repeat==SHORT_CAF && f==(FILE *)second_caf) ||
+                        (repeat==SHORT_MIRROR && f==(FILE *)B_mir))) n--;
+    memcpy(b, f, n);
+    return n;
+}
 static int s_statm(const char *p, struct stat *st) { memset(st, 0, sizeof *st); st->st_mode = S_IFREG; st->st_size = strstr(p, ".p7b") ? 607 : 67; return 0; }
 static void car_coded(void) { unsigned char o[120]; unsigned seed = 1; int i; for (i = 0; i < 120; i++) { seed = seed * 1103515245u + 12345u; o[i] = (unsigned char)(seed >> 16); }
     o[19] = 0x44; o[49] &= ~0x08; o[56] &= ~0x04; o[56] |= 0x40; o[3] |= 0x40; edit_set_apply(catalog_find("007_006_059"), o, B_hmi); memcpy(B_mir, B_hmi, 120); }
@@ -214,10 +240,19 @@ static void status_scripts(void) {
     status_case("--status=failed", 0, 0, 2, 0);
     status_case("300", "--status", "unknown", 2, 0);
 }
-static void unknown_version(void) {
+static void unknown_case(enum repeat_case scenario, int e84, const char *expected) {
     char *av[] = { "dxmenu", "300", "180", 0 };
-    unsigned char saved = B_caf[5];
-    B_caf[5] = 99;
+    unsigned char saved[8];
+    memcpy(saved,B_caf,8);
+    if (e84) memset(B_caf+5,15,3);
+    else B_caf[5] = 99;
+    repeat=scenario;
+    memcpy(second_caf,scenario==KNOWN?saved:B_caf,8);
+    if (scenario==OTHER_HEADER) second_caf[4]=0;
+    if (scenario==BAD_MIRROR) B_mir[0]^=1;
+    caf_opens=0;
+    refusal_log=tmpfile();
+    if (!refusal_log) { perror("refusal log"); exit(9); }
     status_test = car = 1;
     T = block = shown_at = restored_at = 0;
     t_end = 19.99;
@@ -227,11 +262,30 @@ static void unknown_version(void) {
         S[i].t=1+i; S[i].turn=i?0:6; S[i].push=i!=0;
     }
     if (__builtin_setjmp(stopj)) viol("unknown CAFD: still running after 20 seconds");
-    else if (menu_main(3,av)!=0 || nw || ninst || !strstr(screen,"099_006_059") ||
-             shows!=1 || restores!=1 || restored_at-shown_at<6.9)
+    else if (menu_main(3,av)!=0 || nw || ninst || g_knob || g_evr || g_verdict!=-1 ||
+             !strstr(screen,e84?"015_015_015":"099_006_059") || memcmp(g_cafid,B_caf,8) ||
+             shows!=1 || restores!=1 || restored_at-shown_at<6.9 || si!=ns)
         viol("unknown CAFD: missing readable refusal or unexpected action");
-    B_caf[5]=saved;
+    char log[2048];
+    rewind(refusal_log);
+    log[fread(log,1,sizeof log-1,refusal_log)]=0;
+    if (caf_opens!=2 || !strstr(log,expected)) viol(expected);
+    fclose(refusal_log);
+    g_log=refusal_log=NULL;
+    if (scenario==BAD_MIRROR) B_mir[0]^=1;
+    memcpy(B_caf,saved,8);
     status_test=0;
+}
+static void unknown_version(void) {
+    unknown_case(SAME,0,"caf_check=stable hmi_mirror=match");
+    unknown_case(SAME,1,"caf_check=stable hmi_mirror=match");
+    unknown_case(KNOWN,1,"caf_check=changed hmi_mirror=match");
+    unknown_case(OTHER_HEADER,1,"caf_check=changed hmi_mirror=match");
+    unknown_case(SHORT_CAF,1,"caf_check=unavailable hmi_mirror=match");
+    unknown_case(NO_CAF,1,"caf_check=unavailable hmi_mirror=match");
+    unknown_case(NO_MIRROR,1,"caf_check=stable hmi_mirror=absent");
+    unknown_case(BAD_MIRROR,1,"caf_check=stable hmi_mirror=different");
+    unknown_case(SHORT_MIRROR,1,"caf_check=stable hmi_mirror=unavailable");
 }
 static void display_buffers(void) {
     /* Two menu buffers alternate. Metadata happens to name valid BMW

@@ -499,13 +499,36 @@ static int read_block(const char *path,unsigned char *data,size_t len){
     fclose(f);
     return n==len;
 }
+static const char caf_path[]="/dev/eeprom/Coding/Cod_Master/CAF_ID";
+static const char mirror_path[]="/dev/eeprom/Coding/Cod_Backup/HMI";
+
 static int read_coding(int *st){
     int complete=read_block(HMI_DEV,g_hmi,sizeof g_hmi);
     complete&=read_block("/dev/eeprom/Coding/Signature",g_sig,sizeof g_sig);
-    complete&=read_block("/dev/eeprom/Coding/Cod_Master/CAF_ID",g_cafid,sizeof g_cafid);
+    complete&=read_block(caf_path,g_cafid,sizeof g_cafid);
     for(int i=0;i<NOPT;i++){ int s=0; unsigned char m=FEAT[i].mask; while(m&&!((m>>s)&1))s++;
         st[i]=((g_hmi[FEAT[i].byte]&FEAT[i].mask)>>s)==1; }
     return complete;
+}
+
+/* Diagnostic only, after the refusal has already handed the screen back.
+ * The first snapshot remains authoritative even if the second ID is known.
+ * Don't export coding bytes, the second header or any vehicle identifiers. */
+static void log_unknown_caf(void){
+    unsigned char repeat[sizeof g_cafid], mirror[sizeof g_hmi];
+    const char *check="unavailable", *backup="unavailable";
+    if(read_block(caf_path,repeat,sizeof repeat))
+        check=memcmp(repeat,g_cafid,sizeof repeat) ? "changed" : "stable";
+    FILE *f=fopen(mirror_path,"rb");
+    if(!f){
+        if(errno==ENOENT) backup="absent";
+    }else{
+        size_t n=fread(mirror,1,sizeof mirror,f);
+        int closed=fclose(f);
+        if(!closed && n==sizeof mirror)
+            backup=memcmp(mirror,g_hmi,sizeof mirror) ? "different" : "match";
+    }
+    L("caf_check=%s hmi_mirror=%s\n",check,backup);
 }
 
 static void check_verdict(const char *usb){
@@ -528,7 +551,7 @@ static int install_ready(const int *cur){
     if(!witnesses_ok(catalog_find(key),g_hmi,reason,sizeof reason)) return 0;
     /* As in the writer, only a missing device is optional. A short read
      * must never be treated as absence, even if errno still says ENOENT. */
-    FILE *f=fopen("/dev/eeprom/Coding/Cod_Backup/HMI","rb");
+    FILE *f=fopen(mirror_path,"rb");
     if(!f){
         if(errno==ENOENT) return 1;
         L("INSTALL blocked: cannot open HMI mirror, errno=%d\n",errno);
@@ -711,6 +734,7 @@ int main(int argc,char**argv){
             rc=g_n ? show_status(dev,cid,&refusal,&shown) : 1;
             L("refusal display=%d elapsed=%.2fs\n",rc,now()-t_act);
             release_display(cid,shown);
+            if(g_log) log_unknown_caf();
             return 0;
         }
     }
