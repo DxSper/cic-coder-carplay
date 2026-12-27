@@ -12,6 +12,6 @@ repo (src/); their SHA256 are in SHA256SUMS -- rebuild with tools/build.sh and c
 THESE BINARIES ARE NOT A PLUG-AND-PLAY STICK BY THEMSELVES.
 The stick template includes the menu and installer. No car-specific coding files
 are required. Arming makes APPLY eligible; only YES on the knob confirms it.
-See README.md and TUTORIAL.md.
+See the release guide in README.md and the build notes in CONTRIBUTING.md.
 
 SAFETY: writing a CIC's EEPROM can brick it. At your own risk, on a car you own.

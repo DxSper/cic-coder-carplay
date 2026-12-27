@@ -27,7 +27,7 @@ def main():
         if not p.is_file():
             ap.error(f"{p}: not found (build it first with tools/build.sh)")
         files[b] = p.read_bytes()
-    files["README-BIN.txt"] = (ROOT / "README-BIN.txt").read_bytes()
+    files["README-BIN.txt"] = (ROOT / "tools" / "README-BIN.txt").read_bytes()
     sums = "".join(f"{hashlib.sha256(files[n]).hexdigest()}  {n}\n" for n in sorted(files))
     files["SHA256SUMS"] = sums.encode()
 
