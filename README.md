@@ -1,140 +1,99 @@
 # CarPlay for BMW CIC HIGH
 
-[![Views](https://hits.sh/github.com/DxSper/cic-coder-carplay.svg?label=views)](https://hits.sh/github.com/DxSper/cic-coder-carplay/)
-[![Downloads](https://img.shields.io/github/downloads/DxSper/cic-coder-carplay/total?label=downloads)](https://github.com/DxSper/cic-coder-carplay/releases)
-[![Latest release](https://img.shields.io/github/v/release/DxSper/cic-coder-carplay)](https://github.com/DxSper/cic-coder-carplay/releases/latest)
-[![Stars](https://img.shields.io/github/stars/DxSper/cic-coder-carplay)](https://github.com/DxSper/cic-coder-carplay/stargazers)
-[![Last commit](https://img.shields.io/github/last-commit/DxSper/cic-coder-carplay)](https://github.com/DxSper/cic-coder-carplay/commits/main)
+[![Latest tag](https://badgen.net/github/tag/DxSper/cic-coder-carplay)](https://github.com/DxSper/cic-coder-carplay/tags)
+[![Release asset downloads across all versions](https://badgen.net/github/assets-dl/DxSper/cic-coder-carplay/total)](https://github.com/DxSper/cic-coder-carplay/releases)
+[![Stars](https://badgen.net/github/stars/DxSper/cic-coder-carplay)](https://github.com/DxSper/cic-coder-carplay/stargazers)
+[![Last commit](https://badgen.net/github/last-commit/DxSper/cic-coder-carplay)](https://github.com/DxSper/cic-coder-carplay/commits/main)
+[![README views estimated by hits.sh](https://hits.sh/github.com/DxSper/cic-coder-carplay.svg?label=views)](https://hits.sh/github.com/DxSper/cic-coder-carplay/)
 
-Use the original iDrive knob to check six coding settings and install CarPlay
-from a FAT32 USB stick. The menu also offers Android Auto and Install Both on
-units already provisioned for Android Auto. No BimmerCode, E-Sys, ENET cable
-or laptop in the car.
+**Code a compatible CIC HIGH with a FAT32 USB stick and the original iDrive knob.**
+No BimmerCode, E-Sys, ENET cable or laptop in the car. CarPlay installation is a separate choice.
+Not for CIC MID, NBT or NBT Evo.
 
-**[Get the USB release](https://github.com/DxSper/cic-coder-carplay/releases/latest)** · [Check compatibility](COMPATIBILITY.md) · [Contribute](CONTRIBUTING.md)
+**[v0.3.1 release notes](https://github.com/DxSper/cic-coder-carplay/releases/tag/v0.3.1)** · Full USB stick, not a menu patch.
+It replaces the earlier menu-only archive. You don't need a v0.3.0 stick.
+The release includes `SHA256SUMS` and `build-log.txt`.
 
-![The iDrive menu: six coding settings beside the values read from the car](docs/images/cic-menu.png)
+**Upgrading from v0.3.0?** v0.3.1 changes iDrive detection and offers
+installation directly after a successful coding check. It does **not** add
+CAFD versions. If you saw **NOT IN CATALOG**, don't retry with v0.3.1.
 
-## Try the menu without coding
+<sub>Downloads count release files across all versions, not successful installs.
+Views are badge requests, not unique visitors.</sub>
 
-**1. Prepare the stick.** Download `cic-coder-carplay-stick-v0.3.0.zip` from
-the release assets, not the source code ZIP. Extract it onto a FAT32 drive.
-You should see `copie_scr.sh` without opening a folder. Back up the drive
-before formatting it.
+## Start here
 
-**2. Check the controls.** The first press opens a confirmation. For this
-test, leave **NO, GO BACK** selected. Never select **YES, WRITE**.
+1. **Prepare the USB.** Back up the drive before formatting it as FAT32. Extract the full stick ZIP, not the source archive. `copie_scr.sh` should be at the root.
+2. **Park** and keep power stable. Insert the stick at the BMW main menu. Allow one minute.
+3. **Turn** the knob to move the blue highlight. The yellow bar is a timer. For a controls-only test, select **CANCEL**.
+4. **Check CAR NOW.** These are the current values, not the requested settings. All six **ON**? Skip coding. Choose **INSTALL CARPLAY** if offered.
 
-Park, keep the ignition on and wait for the CIC
-main menu. Insert the USB stick. Once the controller is detected, turn the
-knob to **APPLY CODING** and press once. Coding and installation are separate
-choices: nothing is installed unless you confirm it later.
-If the menu refuses or the highlight won't move, stop there.
+![QNX bench: six CAR NOW values are ON and the menu offers three installation choices](docs/images/dev-apps.png)
 
-![The confirmation screen starts on NO, GO BACK](docs/images/cic-confirm.png)
+*Simulated CIC. This example has Android Auto support and highlights INSTALL BOTH.
+For CarPlay alone, choose INSTALL CARPLAY.*
 
-**3. Leave NO selected.** Press once to go back, then scroll to **CANCEL**
-and press again. That's all we need for a navigation test.
+## Install CarPlay
 
-Earlier builds sometimes left **CANCELLED** on screen or distorted the BMW
-menu text. v0.3.0 fixes this. If it still happens, press **MENU** once and
-report what you see. Don't repeat the test to collect logs.
+If the menu refuses or the knob doesn't respond, [stop here](#troubleshooting).
 
-The menu images use simulated car data. **CAR NOW** shows the current
-values, not the requested ones.
+**Some settings OFF?** If the menu allows it, select **APPLY CODING** to review
+the changes. The prompt starts on **NO, GO BACK**. **YES, WRITE** changes the
+CIC. A failed write can disable it. Recovery is not guaranteed. Never interrupt a write.
 
-## Preview: choose your phone apps
+**v0.3.1:** After a successful read-back and eligibility check, the menu offers
+CarPlay without an ignition cycle. **NO, FINISH** stops after coding.
+**YES, INSTALL** confirms installation separately. The stick allows one coding
+attempt. Immediate read-back does not prove that coding survives a power cycle.
 
-These screenshots come from the QNX test bench. The bench simulates a
-prepared unit with both packages available. No phone was connected.
-Android Auto and Install Both only appear on a unit already provisioned
-for Android Auto.
+Keep the USB connected until installation and any restart finish. Open **CD/Multimedia → Apple CarPlay**.
 
-![Development menu with Install CarPlay, Install Android Auto and Install Both](docs/images/dev-apps.png)
+## Compatibility and controls
 
-| CarPlay display mode | Android Auto |
-|---|---|
-| ![CarPlay mode: Standard or experimental HUD test while parked](docs/images/dev-hud.png) | ![Android Auto confirmation defaults to No](docs/images/dev-android.png) |
-| Standard is the default. The HUD preview is for parked tests. | The Android Auto UI needs an already provisioned unit. |
+The [catalogue](src/catalog.h) lists **74 CAFD versions**, not 74 tested cars.
+The menu checks coding compatibility separately from iDrive input. In v0.3.1 it
+can detect the knob without a fixed firmware profile. If it finds conflicting
+controls it refuses to guess. Lost input clears pending gestures and resets
+confirmation to **NO**.
 
-![Install Both confirmation for CarPlay and Android Auto](docs/images/dev-both.png)
+### X1 E84: what the refusal means
 
-**Install Both** requests standard CarPlay first, then the Android Auto UI.
-Use one app at a time. The screenshots demonstrate menu navigation, not a
-completed installation.
+One owner of a **2009 BMW X1 (E84)** reported a factory-installed unit with
+no known modifications or updates. On **v0.3.0**, the owner saw **NOT SUPPORTED**
+and the log showed `CAFD 015_015_015 NOT IN CATALOG` three times.
 
-## Will it work on my BMW?
+The message closes after about seven seconds. The menu stops **before**
+checking the knob, writing coding or starting installation. `display=0`
+means the refusal screen was shown successfully.
 
-Start with the head unit, not the chassis. This project targets **CIC HIGH**,
-not CIC MID, NBT or NBT Evo.
-
-| What we checked | Result |
-|---|---|
-| Coding | [74 CAFD versions](COMPATIBILITY.md) list all six settings. Real samples cover 2 of 11 layouts. |
-| iDrive | The F10 software sample matches the F30 rotation and push references for `B1107-501-1123S`. Both gestures worked on the bench, not yet confirmed in that F10. |
-| Installation | The [QNX bench](docs/VALIDATION.md) tested file copies on simulated storage. It cannot prove persistence after shutdown or an iPhone connection. |
-
-## Safety
-
-**YES, WRITE is not a preview.** Coding and installation are separate choices:
-APPLY CODING writes the six settings, and INSTALL CARPLAY, INSTALL ANDROID AUTO
-or INSTALL BOTH run only after you confirm a full ignition cycle. The release
-includes a marker for one coding attempt. It doesn't select YES for you.
-
-The writer backs up the current coding, changes only the six requested fields,
-reads the result back and attempts rollback on failure. In a bench test, an
-injected corrupt byte prevented restoration despite a valid backup. We recommend
-the navigation test above while this remains unresolved.
-
-If you see **KEEP IGNITION ON**, leave the USB connected and maintain power.
-Pressing the knob requests recovery. Check the result; don't assume it worked.
-
-## Help test or build
-
-Tell us your model, year, whether the menu appeared and whether you could
-scroll and press. A refusal is useful too. [Send a test report](https://github.com/DxSper/cic-coder-carplay/issues/new?template=test-report.yml)
-with redacted status lines only. Keep backups, credentials and raw logs private.
-
-No car? [Run the menu simulator or improve the guide](CONTRIBUTING.md).
+**v0.3.1 still refuses this identifier.** In a host simulation, the same
+input produced the refusal three times per version (v0.3.0 and v0.3.1),
+with no writer or installer calls. Only v0.3.0 was reported on this car.
+We don't yet know why the unit returned this value. This is not a verdict
+on all E84s or all E-Series cars.
 
 <details>
-<summary><strong>Source, tests and SH4 build</strong></summary>
+<summary>Why don't I see Android Auto or Install Both?</summary>
 
-The [menu](src/dxmenu.c) calls the [writer](src/remotehmi_writer.c).
-The [USB launcher](src/copie_scr.src.sh) handles installation. The
-[edit set](src/edit_set.h) covers `REMOTE_HMI`, `A4A`, `A4A_REMOTE_APPS`,
-`TERMINAL_UI`, `CONNECTED_DRIVE` and `SVS`.
-
-Run `bash tools/ci-host.sh` for offline tests. To rebuild the menu and writer,
-use the QNX 6.3.2 SH4 toolchain and your own CIC graphics and layer-manager
-libraries:
-
-```sh
-CIC_LIBS=/path/to/your/cic/libs sh tools/build.sh
-python tools/make_key.py --out OUT_DIR
-```
-
-The full build refreshes the binaries under `key/`. The command above creates
-a disarmed template. CarPlay is a separate third-party runtime.
+These options require a compatible Android Auto runtime already on the CIC. **INSTALL BOTH** installs CarPlay first, then the Android Auto interface. Restart manually after either Android Auto option finishes.
 
 </details>
 
-<details>
-<summary><strong>Licences and credits</strong></summary>
+## Troubleshooting
 
-The project's own code uses [PolyForm Noncommercial 1.0.0](LICENSE.md).
-Third-party components retain their [own licences](NOTICE.md).
-CarPlay 2027.1.43 comes from [FullBashes](https://github.com/FullBashes/bmw-cic-mmi),
-based on [wdijahah](https://github.com/wdijahah/bmw-cic-mmi).
-The menu display code, `cicaalive` and `dspload` use work by
-[josemalm32](https://github.com/josemalm32/bmw-cic-androidauto)
-under [noncommercial terms](key/AAPLUGIN-LICENSE.md).
+- **SEARCHING KNOB** or **TIMEOUT**: let the menu close. Don't try a write to test the knob.
+- **KNOB TEST - READ ONLY**: only **CANCEL** is available. Report whether turning and pressing worked.
+- **NOT SUPPORTED** or **CAFD … NOT IN CATALOG**: the menu closes automatically without coding. Do not retry. Include the exact `verdict=` line from `DXMENU.TXT` in your report.
+- **Red KEEP IGNITION ON**: leave power and USB connected. Follow the recovery prompt and check the result.
 
-The bundled experimental MFi identity was **not issued to us**. File-size
-checks do not establish its validity or guarantee an iPhone connection.
+[Report a problem](https://github.com/DxSper/cic-coder-carplay/issues/new?template=test-report.yml)
+with the release version, model, year, factory or retrofit status, and what
+appeared on screen. For an unsupported CAFD, include the `verdict=` and
+`refusal display=` lines from the existing log. Remove VINs and serial numbers.
+Never post the full stick, raw logs, keys or backups.
 
-</details>
+The bundled experimental MFi identity was **not issued to us**. Treat any
+shared private key as publicly exposed. Its presence does not guarantee a
+phone connection or imply Apple certification.
 
-## Contact
-
-[@0xSper on SpoolStreet](https://spoolstreet.com/members/0xsper.19457/) · Independent project, not affiliated with BMW or Apple.
+[Build, test and credits](CONTRIBUTING.md) · [License](LICENSE.md) · [Third-party notices](NOTICE.md) · [SpoolStreet](https://spoolstreet.com/members/0xsper.19457/)
