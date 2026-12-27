@@ -3,9 +3,10 @@
 /* Per-build knob profile for CIC HIGH HmiMain.
  *
  * Each firmware build places the iDrive controller objects at build-specific vtable
- * addresses, so one profile pins them for one known build. A build that is not in this
- * table is REFUSED (the menu can't be navigated and nothing is written) — never guessed,
- * because reading the knob at the wrong addresses would be meaningless.
+ * addresses. The menu resolves the loaded CCS symbols first (hmi_dynamic.h).
+ * This table is the fallback for images without readable dynamic symbols
+ * and provides the measured CCS state layout. The standalone probe uses
+ * only this table. A dynamic match does not establish a firmware version.
  *
  * To add a build:
  *   1. Get that unit's HmiMain ELF and run `python tools/knob_profile.py "<tag>" <HmiMain.elf>`

@@ -40,6 +40,7 @@ static int car, bad_read, cut; /* cut : une lecture a vraiment ete tronquee */ s
 #define opendir(p) ((DIR *)0)
 #define getenv(n) ((char *)s_env(n))
 #define pthread_create(a,b,f,d) ((void)(f), g_knob = 1, 0)
+#define pthread_join(t,r) 0 /* pthread_create above starts no real thread */
 #define setenv(a,b,c) 0
 #define mkdir(a,b) 0
 #define main menu_main
@@ -54,11 +55,13 @@ static unsigned char B_hmi[120], B_sig[132] = { 0, 0, 0, 0x20 }, B_caf[8] = { 5,
 static int aa, queued_push, late_recovery, stall_yes, boundary, fail_yes, fail_request;
 static int yes_frame, request_frame, nothing_written, unknown_state, install_seen, aa_seen;
 static const char *hud_env;
+static int direct_install, simulate_apply;
 static const char *both_env, *lost_flag;
 static int both_row, both_title, no_frame, no_label, default_no;
 static int mode_seen, hud_labels, standard_labels, clipped;
 enum { LABEL_MODE=1, LABEL_CYCLE=2, LABEL_INSTALL=4 };
 static const char *s_env(const char *n) {
+    if(!strcmp(n,"DXMENU_DIRECT_INSTALL")) return direct_install==2?NULL:direct_install?"1":"0";
     if(lost_flag && T>40 && !strcmp(n,lost_flag)) return NULL;
     if(!strcmp(n,"DXMENU_BOTH")) return both_env;
     if(!strcmp(n,"DXMENU_HUD")) return hud_env;
@@ -129,7 +132,7 @@ static void __attribute__((noinline)) pump(double to) {
     if(T>t_end) __builtin_longjmp(stopj,1);
 }
 static int titles, drew; static void s_text(const char *s) { int was = pg; pg = -1;
-    if(!strcmp(s,"NO, GO BACK")) no_label=1;
+    if(!strcmp(s,"NO, GO BACK") || !strcmp(s,"NO, FINISH")) no_label=1;
     if(!strcmp(s,"INSTALL BOTH")){ both_title=1; titles++; pg=P_INST; return; }
     if(!strcmp(s,"BOTH REQUESTED")){
         request_frame=1; titles++; pg=P_DONE; strcpy(big,s); return;
@@ -147,7 +150,7 @@ static int titles, drew; static void s_text(const char *s) { int was = pg; pg = 
     if(!strcmp(s,"STATE UNKNOWN")) unknown_state=1;
     if(!strcmp(s,"INSTALL CARPLAY")) install_seen=1;
     if(!strcmp(s,"INSTALL ANDROID AUTO")){ aa_seen=1; titles++; pg=was; return; }
-    if (!strcmp(s, "TURN TO NAVIGATE   PUSH TO SELECT") || strstr(s, "SEARCHING KNOB") || strstr(s, "ONLY THE ALL-ON") || strstr(s, "CODED NOW - ") || strstr(s, "ALREADY CODED - ")) pg = P_MENU;
+    if (!strcmp(s, "TURN TO NAVIGATE   PUSH TO SELECT") || strstr(s, "KNOB TEST - READ ONLY") || strstr(s, "SEARCHING KNOB") || strstr(s, "ONLY THE ALL-ON") || strstr(s, "CODED NOW - ") || strstr(s, "ALREADY CODED - ")) pg = P_MENU;
     else if (!strcmp(s, "WRITE CARPLAY CODING") || !strcmp(s, "WRITE CODING") || !strcmp(s, "WRITE CODING AND INSTALL CARPLAY")) pg = P_CW; else if (!strcmp(s, "FULL IGNITION CYCLE")) pg = P_CYCLE; else if (!strcmp(s, "INSTALL CARPLAY")) pg = P_INST; else if (!strcmp(s, "REMOVE CARPLAY")) pg = P_REM; else if (!strcmp(s, "RESTORE ORIGINAL CODING")) pg = P_CR;
     else if (!strcmp(s, "WRITING...") || !strcmp(s, "RESTORING...")) pg = P_WRITING;
     else { static const char *d[] = { "CODING DONE - OK", "ORIGINAL RESTORED", "NOT APPLIED", "ALREADY CODED", "DRY-RUN", "WRITE FAILED", "KEEP IGNITION ON", "ERROR", "CANCELLED", "TIMEOUT", "CODING WRITTEN", "REMOVING CARPLAY", "INSTALL REQUESTED", "INSTALL BLOCKED" }; unsigned i;
@@ -209,14 +212,21 @@ static const char *why_not(double v, double e) {
     return !painted || e<=painted ? "confirmation before painted YES" : NULL;
 }
 static int ninst; static void s_inst(double e, int cycle) { const char *w = why_not(vis_t, e); int i; for (i = 0; w && i < nseen; i++) if (!why_not(seen_t[i], e)) w = 0;
-    if (cycle) ninst = 1; else if (ninst++ != 1) viol("installation demandee sans la page CYCLE juste avant"); if (vis != (cycle ? P_CYCLE : P_INST)) viol("installation : OUI compte alors que l'ecran montrait une autre page"); else if (w) { char k[160]; snprintf(k, 160, "installation : %s", w); viol(k); } }
+    if (direct_install) { if(cycle || ninst++ != 0) viol("unexpected cycle or duplicate install"); }
+    else if (cycle) ninst = 1; else if (ninst++ != 1) viol("installation demandee sans la page CYCLE juste avant");
+    if (vis != (cycle ? P_CYCLE : P_INST)) viol("installation : OUI compte alors que l'ecran montrait une autre page"); else if (w) { char k[160]; snprintf(k, 160, "installation : %s", w); viol(k); } }
 static int s_wr(int revert) {
     double e = go_t; int rc = wrc[nw++ & 15], want = revert ? P_CR : P_CW; char k[160];
     h_("  >>> writer %s (appui de %.2f) -> rc=%d\n", revert ? "RESTAURER" : "CODER", e, rc);
     if (last_alarm) { if (!revert) viol("alarme : la reprise code au lieu de restaurer"); if (prev_pg != P_ALARM || e < prev_t + 0.3) viol("reprise lancee par un appui fait avant l'alarme"); }
     else if (prev_pg != want) { snprintf(k, 160, "writer %s lance alors que l'ecran montrait : %s", revert ? "RESTAURER" : "CODER", PN[prev_pg]); viol(k); }
     else { int i; const char *w = why_not(prev_t, e); for (i = 0; w && i < go_n; i++) if (!why_not(go_seen[i], e)) w = 0; if (w) viol(w); }
-    pump(T + 1 + rnd(6)); last_rc = rc; last_rev = revert; last_alarm = rc == 5 || (last_alarm && rc != 0); return rc; }
+    pump(T + 1 + rnd(6));
+    if(simulate_apply && !rc && !revert) {
+        B_hmi[3]|=0x40;
+        if(simulate_apply==1) B_mir[3]=B_hmi[3];
+    }
+    last_rc = rc; last_rev = revert; last_alarm = rc == 5 || (last_alarm && rc != 0); return rc; }
 static long runs;
 static void one(unsigned long long seed) {
     memset(S,0,sizeof S);
@@ -247,18 +257,209 @@ static void script(const char *name, const int *g, int n, int rc, int want, int 
     if(xmin<0 || xmax>=1280 || clipped) viol("script outside 1280x480");
     if((!hud_env || strcmp(hud_env,"1")) && (mode_seen || hud_labels || r==18))
         viol("HUD offered without explicit flag");
-    if((r==16 || r==18 || r==19) && (ninst!=2 || cut)) viol("missing CarPlay gates or incomplete read");
+    int required_labels=direct_install?LABEL_INSTALL:(LABEL_CYCLE|LABEL_INSTALL);
+    if((r==16 || r==18 || r==19) && (ninst!=(direct_install?1:2) || cut)) viol("missing CarPlay gates or incomplete read");
+    if(direct_install && (r==16 || r==18 || r==19) && default_no!=LABEL_INSTALL)
+        viol("direct install must open on NO without cycle");
     if(both_row && (!both_env || strcmp(both_env,"1") || !aa || !car))
         viol("BOTH offered without both packages and exact flag");
     if(r==19 && (!both_row || !both_title || install_seen || mode_seen || hud_labels ||
-                 default_no!=(LABEL_CYCLE|LABEL_INSTALL) || strcmp(big,"BOTH REQUESTED")))
+                 default_no!=required_labels || strcmp(big,"BOTH REQUESTED")))
         viol("BOTH missing explicit gates, default NO or request, or offered HUD");
     if(r==18 && (!mode_seen || hud_labels!=(LABEL_MODE|LABEL_CYCLE|LABEL_INSTALL) ||
                  strcmp(big,"HUD TEST REQUESTED"))) viol("HUD request not clearly identified");
     if(r==17 && (!aa_seen || strcmp(big,"ANDROID AUTO REQUESTED"))) viol("Android Auto prompt or request missing");
     got = nw == 2 ? last_rev ? 3 : 4 : nw ? last_rev ? 2 : 1 : 0; if (got != want || r != result) { snprintf(k, 160, "[parcours simple] %s : action %d au lieu de %d, resultat %d au lieu de %d", name, got, want, r, result); viol(k); } }
+/* The ordinary menu simulation feeds gestures after polling. Exercise the
+ * actual polling code too, using a local file with one readable pair and
+ * one candidate beyond EOF, as when a previously seen object disappears. */
+/* Small loaded ELF32 with both symbols in one bucket. Neither reference
+ * matches the built-in profile. The second symbol requires a chain walk. */
+static unsigned image[256];
+static int image_read(unsigned addr,void *dst,unsigned len){
+    if(addr>=sizeof image || len>sizeof image-addr) return -1;
+    memcpy(dst,(unsigned char*)image+addr,len); return 0;
+}
+static void check_dynamic_knob(void){
+    struct hmi_profile p;
+    unsigned header[]={0x464c457f,0x10101,0,0,0x2a0002,1,0,52,0,0,0x200034,1,0,
+                       2,0,96,0,48,48,6,4};
+    unsigned dynamic[]={4,160,5,320,6,224,10,128,11,16,0,0};
+    unsigned hash[]={1,3,1,0,2,0};
+    unsigned symbols[]={1,512,68,0x10021,65,608,68,0x10021};
+    memcpy(image,header,sizeof header);
+    memcpy(image+24,dynamic,sizeof dynamic);
+    memcpy(image+40,hash,sizeof hash);
+    memcpy(image+60,symbols,sizeof symbols);
+    strcpy((char*)image+321,"_ZTVN24CPxyCentralControlSystem17CccsRotaryEncoderE");
+    strcpy((char*)image+385,"_ZTVN24CPxyCentralControlSystem14CccsPushButtonE");
+    image[130]=image[154]=800;
+    if(!hmi_resolve(image_read,0,&p) || p.vt_rotary!=512 || p.vt_push!=608){
+        fprintf(stderr,"FAIL relocated controller pair\n"); exit(1);
+    }
+    image[65]=sizeof image; /* unreadable */
+    if(hmi_resolve(image_read,0,&p)){ fprintf(stderr,"FAIL unreadable button\n"); exit(1); }
+    image[65]=608; image[45]=1;
+    if(hmi_resolve(image_read,0,&p)){ fprintf(stderr,"FAIL cyclic symbol chain\n"); exit(1); }
+    image[45]=0; image[66]=64;
+    if(hmi_resolve(image_read,0,&p)){ fprintf(stderr,"FAIL unknown button ABI\n"); exit(1); }
+}
+static void check_pairs(void){
+    g_prof=&HMI_PROFILES[0];
+    g_nrot=g_npsh=2;
+    g_rot[0]=64; g_rot[1]=2048;
+    g_psh[0]=1200; g_psh[1]=2048+148;
+    g_rot_room[0]=g_rot_room[1]=g_psh_room[0]=g_psh_room[1]=2048;
+    if(!pair_ccs() || g_rot[0]!=2048 || g_psh[0]!=2196 || g_prof==&preview_profile){
+        fprintf(stderr,"FAIL unrelated candidates hid the valid pair\n"); exit(1);
+    }
+    g_nrot=g_npsh=2; g_rot[1]=64; g_psh[1]=212;
+    if(pair_ccs()){ fprintf(stderr,"FAIL ambiguous controller pair\n"); exit(1); }
+    g_nrot=g_npsh=1;
+    g_rot[0]=64; g_psh[0]=512;
+    if(pair_ccs()){ fprintf(stderr,"FAIL mismatched members\n"); exit(1); }
+    g_psh[0]=524; g_rot_room[0]=923;
+    if(pair_ccs()){ fprintf(stderr,"FAIL truncated extended object\n"); exit(1); }
+    g_rot_room[0]=924;
+    if(!pair_ccs() || g_prof!=&preview_profile){
+        fprintf(stderr,"FAIL extended layout not restricted\n"); exit(1);
+    }
+    FILE *f=tmpfile();
+    unsigned data[247]={0};
+    data[16]=g_prof->vt_rotary+8; data[131]=g_prof->vt_push+8;
+    data[127]=6u<<16; data[242]=8; data[243]=1; data[245]=30; data[246]=1;
+    if(!f || fwrite(data,sizeof data,1,f)!=1 || fflush(f)){ perror("extended"); exit(9); }
+    g_fd_ro=fileno(f); g_pos[0]=5; g_cnt[0]=7; g_down[0]=0;
+    int turn,push;
+    if(knob_poll(&turn,&push) || turn!=1 || !push){
+        fprintf(stderr,"FAIL extended motion or press\n"); exit(1);
+    }
+    fclose(f); g_fd_ro=-1; g_release_polls=0; g_prof=NULL;
+}
+static void check_knob_sources(void) {
+    check_dynamic_knob();
+    check_pairs();
+    struct ev pending;
+    int preview;
+    ev_put(0,1,1);
+    knob_lost();
+    ev_put(0,1,2);
+    if(ev_get(&pending,&preview)!=-1 || ev_get(&pending,&preview)!=0){
+        fprintf(stderr,"FAIL reconnect retained a pending confirmation\n"); exit(1);
+    }
+    for(int k=0;k<=NEV;k++) ev_put(1,0,k);
+    if(ev_get(&pending,&preview)!=-1 || ev_get(&pending,&preview)!=0){
+        fprintf(stderr,"FAIL partial queue replayed after overflow\n"); exit(1);
+    }
+    ev_put(-1,0,3);
+    if(ev_get(&pending,&preview)!=1 || pending.turn!=-1 || pending.push){
+        fprintf(stderr,"FAIL fresh gesture lost after reset\n"); exit(1);
+    }
+    FILE *fixture=tmpfile();
+    int turn=0, push=0;
+    if(!fixture){ perror("knob fixture"); exit(9); }
+    g_prof=&HMI_PROFILES[0];
+    unsigned rotary=4u<<16, button[5]={1,1,0,g_prof->field_press,1};
+    unsigned rot_id=g_prof->vt_rotary+8, push_id=g_prof->vt_push+8;
+    if(fseek(fixture,64,SEEK_SET) || fwrite(&rot_id,4,1,fixture)!=1 ||
+       fseek(fixture,512,SEEK_SET) || fwrite(&push_id,4,1,fixture)!=1 ||
+       fseek(fixture,64+g_prof->rot_state,SEEK_SET) ||
+       fwrite(&rotary,sizeof rotary,1,fixture)!=1 ||
+       fseek(fixture,512+g_prof->psh_state,SEEK_SET) ||
+       fwrite(button,sizeof button,1,fixture)!=1 || fflush(fixture)){
+        perror("knob fixture data"); exit(9);
+    }
+    g_fd_ro=fileno(fixture);
+    g_nrot=g_npsh=2;
+    g_rot[0]=g_psh[0]=2048;
+    g_rot[1]=64; g_pos[1]=3;
+    g_psh[1]=512;
+    if(knob_poll(&turn,&push) || turn!=1 || push!=1){
+        fprintf(stderr,"FAIL stale candidate disabled readable wheel\n"); exit(1);
+    }
+    if(knob_poll(&turn,&push) || turn || push){
+        fprintf(stderr,"FAIL replayed held input\n"); exit(1);
+    }
+    for(int i=0;i<g_npsh;i++) g_psh[i]=2048;
+    if(knob_poll(&turn,&push)==0){
+        fprintf(stderr,"FAIL missing push source kept controller active\n"); exit(1);
+    }
+    g_nrot=g_npsh=2;
+    g_rot[0]=g_psh[0]=2048;
+    g_rot[1]=64; g_psh[1]=512;
+    g_down[1]=0; g_cnt[1]=0; g_pos[1]=0;
+    if(sample_knob(1,&turn,&push) || turn || push || knob_poll(&turn,&push) || turn || push){
+        fprintf(stderr,"FAIL discovery emitted held input or lost readable pair\n"); exit(1);
+    }
+    g_rot[0]=2048;
+    if(knob_poll(&turn,&push)==0 || turn || push){
+        fprintf(stderr,"FAIL missing rotary source kept controller active\n"); exit(1);
+    }
+    int failures=0;
+    for(int k=0;k<3;k++){
+        unsigned rid=k==0?push_id:rot_id, bid=k==1?rot_id:push_id;
+        button[1]=k==2?2:1;
+        if(fseek(fixture,64,SEEK_SET) || fwrite(&rid,4,1,fixture)!=1 ||
+           fseek(fixture,512,SEEK_SET) || fwrite(&bid,4,1,fixture)!=1 ||
+           fseek(fixture,512+g_prof->psh_state,SEEK_SET) ||
+           fwrite(button,sizeof button,1,fixture)!=1 || fflush(fixture)){
+            perror("replaced controller"); exit(9);
+        }
+        g_rot[0]=64; g_psh[0]=512; g_nrot=g_npsh=1;
+        g_pos[0]=3; g_down[0]=g_cnt[0]=g_release_polls=0;
+        if(knob_poll(&turn,&push)==0 || turn || push){
+            fprintf(stderr,"FAIL %s emitted turn=%d push=%d\n",
+                    k==0?"replaced rotary":k==1?"replaced push":"invalid button state",turn,push);
+            failures++;
+        }
+    }
+    if(failures) exit(1);
+    fclose(fixture);
+    g_fd_ro=-1; g_nrot=g_npsh=g_release_polls=0; g_prof=NULL;
+}
 static void scripts(void) { car = bad_read = 0;
+    check_knob_sources();
 #define SC(name, rc, want, res, ...) { static const int g[] = { __VA_ARGS__ }; script(name, g, sizeof g / sizeof *g, rc, want, res); }
+    car=1;
+    direct_install=2; /* Standalone menu: the launcher has not set a mode. */
+    preview_only=1;
+    SC("extended: APPLY position is CANCEL",0,0,0,6,0,1,0)
+    SC("extended: INSTALL position is CANCEL",0,0,0,9,0,1,0)
+    preview_only=0;
+    SC("default: one install prompt",0,0,16,9,0,1,0)
+    SC("default: immediate install after coding",0,1,16,6,0,1,0,1,0)
+    SC("default: finish without installing",0,1,10,6,0,1,0,0)
+    if(!install_seen || ninst || nothing_written) viol("default coding finish misreported");
+    direct_install=1;
+    SC("coded: one install prompt",0,0,16,9,0,1,0)
+    SC("coded: return without install",0,0,0,9,0,0,1,0)
+    aa=1; both_env="1";
+    SC("both: one install prompt",0,0,19,11,0,1,0)
+    aa=0; both_env=NULL;
+    SC("already coded writer result",3,1,16,6,0,1,0,1,0)
+    SC("restore never installs",0,2,11,7,0,1,0,1,0)
+    SC("refusal never installs",2,1,13,6,0,1,0,1,0)
+    SC("rollback never installs",4,1,13,6,0,1,0,1,0)
+    B_hmi[3]&=~0x40; B_mir[3]=B_hmi[3];
+    SC("readback not coded",0,1,10,6,0,1,0,1,0)
+    if(install_seen) viol("offered install after incomplete coding");
+    simulate_apply=2;
+    SC("post-write mirror mismatch",0,1,10,6,0,1,0,1,0)
+    if(install_seen) viol("offered install after divergent mirror");
+    simulate_apply=1;
+    B_hmi[3]&=~0x40;
+    SC("coding then install",0,1,16,6,0,1,0,1,0)
+    SC("coding then finish",0,1,10,6,0,1,0,0)
+    if(!install_seen || ninst || nothing_written) viol("coding finish misreported");
+    SC("coding then idle",0,1,10,6,0,1,0)
+    if(!install_seen || ninst || nothing_written) viol("post coding timeout misreported");
+    queued_push=1;
+    SC("coding then queued push",0,1,10,6,0,1,0,1,0)
+    queued_push=0;
+    bad_read=1;
+    SC("post coding short read",0,1,10,6,0,1,0,1,0)
+    if(!cut || install_seen) viol("post coding read not checked");
+    simulate_apply=direct_install=car=bad_read=0;
     SC("APPLY, OUI", 0, 1, 10, 6, 0, 1, 0) SC("RESTORE, OUI", 0, 2, 11, 7, 0, 1, 0) SC("APPLY, NON par defaut, CANCEL", 0, 0, 0, 6, 0, 0, 2, 0)
     SC("RESTORE, NON par defaut, CANCEL", 0, 0, 0, 7, 0, 0, 1, 0) SC("CANCEL", 0, 0, 0, 8, 0) SC("rien", 0, 0, 0, 1)
     SC("APPLY, OUI puis retour a NON", 0, 0, 0, 6, 0, 1, -1, 0, 2, 0) SC("option decochee, APPLY refuse", 0, 0, 0, 0, 6, 0, 1, 0)

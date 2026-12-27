@@ -1,6 +1,6 @@
 #!/bin/ksh
 # ============================================================================
-# stick-menu v8 : autorun du CIC HIGH, lance a l'insertion USB (CIC allume).
+# stick-menu v9 : autorun du CIC HIGH, lance a l'insertion USB (CIC allume).
 #
 # Lance UNIQUEMENT le menu dxmenu. Cet autorun n'execute JAMAIS le writer :
 # l'EEPROM n'est ecrite que si, a l'ecran, on choisit APPLY puis YES a la molette
@@ -21,11 +21,12 @@ if [ -z "$USB" ]; then exit 0; fi
 export CIC_USB_DIR="$USB"
 export DXMENU_LOG="$USB"
 export DXMENU_CARPLAY=1
+export DXMENU_DIRECT_INSTALL=1
 LIBP=/usr/lib:/lib:/lib/dll:/proc/boot
 
 LOG="$USB/CODINGMENU.TXT"
 # A failed redirection prevents ksh from starting the menu at all.
-if ! echo "=== stick-menu v8 (coding / install) : USB=$USB ===" >> "$LOG" 2>/dev/null; then
+if ! echo "=== stick-menu v9 (coding / install) : USB=$USB ===" >> "$LOG" 2>/dev/null; then
   LOG=/dev/null
 fi
 

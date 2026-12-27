@@ -24,6 +24,7 @@
  *
  * Env: DXMENU_LOG(/fs/usb0)  CIC_USB_DIR(stick dir, for the writer)
  *      DXMENU_CARPLAY=1: standard installation via exit 16, removal via 14.
+ *      DXMENU_DIRECT_INSTALL=0 opts into the legacy cycle prompt.
  *      DXMENU_HUD=1: offer HUD test only for an eligible CarPlay installation.
  *      DXMENU_ANDROID_AUTO=1: launcher reports a complete package, not compatibility.
  *      DXMENU_BOTH=1: offer both eligible packages together, without HUD.
@@ -33,7 +34,7 @@
  *        Invalid status arguments exit 2 without opening the menu.
  * Exit: 0 nothing applied, 1 display unavailable, 10 coding written, 11 original restored,
  *       12 already coded, 13 write not done, failed or unverified, 14 removal requested,
- *       15 incoherent state, 16 CarPlay requested after user-confirmed ignition cycle,
+ *       15 incoherent state, 16 CarPlay requested after explicit confirmation,
  *       17 Android Auto requested after separate confirmation,
  *       18 experimental CarPlay HUD requested after both CarPlay confirmations,
  *       19 standard CarPlay and Android Auto requested after both confirmations
@@ -109,13 +110,10 @@ static const struct { int byte; unsigned char mask; const char *name; } FEAT[NOP
     {  3, 0x40, "SVS"             },
 };
 
-/* ===================== knob profile (per HmiMain build) =====================
- * Knob object addresses are build-specific. The build is identified at startup and an
- * unknown one is refused (see hmi_profiles.h + detect_hmi/knob_init below), rather than
- * reading memory at addresses from the wrong firmware. */
-#include "hmi_profiles.h"
+/* Resolve input separately from the PSdzData coding catalogue. */
+#include "hmi_dynamic.h"
 #include "verdict.h"
-static const struct hmi_profile *g_prof;   /* NULL until a known build is identified */
+static const struct hmi_profile *g_prof;
 static char g_hmiver[48];                  /* build string found in HmiMain, for log + UI */
 static volatile int g_unsupported;         /* 1 = HmiMain found but its build is not supported */
 static unsigned char g_hmi[HMI_SIZE];      /* full HMI block, read-only */
@@ -224,91 +222,186 @@ static int find_proc(const char *name){
     closedir(d); return pid;
 }
 static int g_fd_ro=-1;
+static pthread_mutex_t stop_mx=PTHREAD_MUTEX_INITIALIZER;
+static int stop_requested;
+static int knob_stopping(void){
+    pthread_mutex_lock(&stop_mx);
+    int stop=stop_requested;
+    pthread_mutex_unlock(&stop_mx);
+    return stop;
+}
 #define MAXK 4
 static off_t g_rot[MAXK], g_psh[MAXK]; static int g_nrot, g_npsh;
 static unsigned g_pos[MAXK], g_cnt[MAXK]; static int g_down[MAXK];
+enum { CCS_COMPACT=0x94, CCS_EXTENDED=0x1cc };
+static unsigned g_rot_room[MAXK],g_psh_room[MAXK];
+static int candidate_overflow;
+static struct hmi_profile preview_profile;
+/* The two members must belong to one coherent layout. Do not mix an
+ * encoder from one instance with a push button from another. */
+static int pair_ccs(void){
+    int r,p,ri=-1,pi=-1;
+    unsigned gap=0;
+    if(candidate_overflow) return 0;
+    for(r=0;r<g_nrot;r++) for(p=0;p<g_npsh;p++){
+        if(g_psh[p]<=g_rot[r]) continue;
+        unsigned long span=(unsigned long)g_psh[p]-(unsigned long)g_rot[r];
+        if(span!=CCS_COMPACT && span!=CCS_EXTENDED) continue;
+        /* State begins 16 bytes before the end of the rotary member.
+         * Both complete samples must be inside the scanned RAM region. */
+        if(g_rot_room[r]<span+span+4 || g_psh_room[p]<span+4) continue;
+        if(ri>=0) return 0;
+        ri=r; pi=p; gap=(unsigned)span;
+    }
+    if(ri<0) return 0;
+    if(gap==CCS_EXTENDED){
+        preview_profile=*g_prof;
+        preview_profile.rot_state=preview_profile.psh_state=gap-16;
+        preview_profile.tag="extended-preview";
+        g_prof=&preview_profile;
+    }
+    g_rot[0]=g_rot[ri]; g_psh[0]=g_psh[pi]; g_nrot=g_npsh=1;
+    return 1;
+}
 static int g_release_polls;
 
 static int rd_mem(off_t va, void *out, int n){
     return lseek(g_fd_ro,va,SEEK_SET)!=(off_t)-1 && read(g_fd_ro,out,(size_t)n)==n ? 0 : -1;
 }
+/* Read identity and state together. A freed object may still be readable. */
+static int read_ccs(off_t base,unsigned long vt,unsigned offset,unsigned *out,unsigned bytes){
+    unsigned snapshot[CCS_EXTENDED/4+1];
+    if(offset<4 || offset>sizeof snapshot || bytes>sizeof snapshot-offset ||
+       rd_mem(base,snapshot,offset+bytes) || snapshot[0]!=vt+8) return -1;
+    memcpy(out,(unsigned char*)snapshot+offset,bytes);
+    return 0;
+}
 /* *press = the last button message is about the knob push (not MENU, not a tilt) */
 static int rd_push(int i,unsigned *cnt,int *press,int *down){
-    unsigned v[5]; if(rd_mem(g_psh[i]+g_prof->psh_state,v,sizeof v)!=0) return -1;
-    *cnt=v[0]; *press = v[3]==g_prof->field_press && (v[4]&1); *down = *press && v[1]==1; return 0;
+    unsigned v[5];
+    if(read_ccs(g_psh[i],g_prof->vt_push,g_prof->psh_state,v,sizeof v)) return -1;
+    *cnt=v[0]; *press = v[3]==g_prof->field_press && (v[4]&1);
+    if(*press && v[1]>(g_prof==&preview_profile?2u:1u)) return -1;
+    *down = *press && v[1]!=0; return 0;
+}
+/* Only used by the input thread during discovery. */
+static procfs_mapinfo *input_maps;
+static int input_count;
+static int input_read(unsigned va,void *out,unsigned n){
+    int i;
+    for(i=0;i<input_count;i++){
+        const procfs_mapinfo *m=input_maps+i;
+        if(!(m->flags&PROT_READ) || (m->flags&(MAP_PHYS|PROT_NOCACHE))) continue;
+        if(va>=m->vaddr && n<=m->size && va-m->vaddr<=m->size-n)
+            return rd_mem((off_t)va,out,(int)n);
+    }
+    return -1;
+}
+static struct hmi_profile live_profile;
+static void resolve_input(procfs_mapinfo *maps,int count){
+    int i,j;
+    input_maps=maps; input_count=count;
+    for(i=0;i<count && !knob_stopping();i++){
+        if((maps[i].flags&PROT_WRITE) || maps[i].size<52) continue;
+        if(!hmi_resolve(input_read,(unsigned)maps[i].vaddr,&live_profile)) continue;
+        L("controller source=dynamic-ccs rotary=%08lx push=%08lx\n",
+          live_profile.vt_rotary,live_profile.vt_push);
+        g_prof=&live_profile;
+        for(j=0;j<N_HMI_PROFILES;j++){
+            if(HMI_PROFILES[j].vt_rotary==live_profile.vt_rotary &&
+               HMI_PROFILES[j].vt_push==live_profile.vt_push) g_prof=&HMI_PROFILES[j];
+        }
+        break;
+    }
+    input_maps=NULL; input_count=0;
 }
 /* Live objects sit in ordinary writable RAM. Never read device mappings (a register read can
  * hang the unit) and skip read-only segments, where the value is only a literal. */
-static void scan_objects(int fd){
+static void scan_objects(int fd,int resolve){
     static unsigned char buf[0x10000];
     procfs_mapinfo *maps; int num=0,got,i; g_nrot=g_npsh=0;
+    candidate_overflow=0;
     if(devctl(fd,DCMD_PROC_MAPINFO,NULL,0,&num)!=EOK||num<=0) return;
-    if(num>1024) num=1024;
+    if(num>1024) return;
     maps=calloc(num,sizeof*maps); if(!maps) return;
     got=num; if(devctl(fd,DCMD_PROC_MAPINFO,maps,num*sizeof*maps,&got)!=EOK) got=0;
-    if(got>num) got=num;
+    if(got>num){ free(maps); return; }
+    if(resolve) resolve_input(maps,got);
     for(i=0;i<got;i++){
         unsigned long va=(unsigned long)maps[i].vaddr, sz=(unsigned long)maps[i].size, fl=(unsigned long)maps[i].flags, off;
         if(!(fl&PROT_READ)||!(fl&PROT_WRITE)||(fl&(MAP_PHYS|PROT_NOCACHE))) continue;
-        for(off=0;off<sz;off+=sizeof buf){
+        for(off=0;off<sz && !knob_stopping();off+=sizeof buf){
             unsigned long want=sz-off<sizeof buf?sz-off:sizeof buf, pos; long rd=0,n;
             if(lseek(fd,(off_t)(va+off),SEEK_SET)==(off_t)-1) break;
             while(rd<(long)want){ n=read(fd,buf+rd,(size_t)(want-rd)); if(n<=0) break; rd+=n; }
             for(pos=0; pos+4<=(unsigned long)rd; pos+=4){
-                unsigned long wv=*(unsigned long*)(buf+pos);
-                if(wv==g_prof->vt_rotary+8 && g_nrot<MAXK) g_rot[g_nrot++]=(off_t)(va+off+pos);
-                if(wv==g_prof->vt_push+8   && g_npsh<MAXK) g_psh[g_npsh++]=(off_t)(va+off+pos);
+                unsigned wv; memcpy(&wv,buf+pos,4);
+                unsigned long remaining=sz-off-pos;
+                if(wv==g_prof->vt_rotary+8 && remaining>=g_prof->rot_state+4){
+                    if(g_nrot==MAXK){ candidate_overflow=1; continue; }
+                    g_rot_room[g_nrot]=remaining; g_rot[g_nrot++]=(off_t)(va+off+pos);
+                }
+                if(wv==g_prof->vt_push+8 && remaining>=g_prof->psh_state+20){
+                    if(g_npsh==MAXK){ candidate_overflow=1; continue; }
+                    g_psh_room[g_npsh]=remaining; g_psh[g_npsh++]=(off_t)(va+off+pos);
+                }
             }
         }
     }
     free(maps);
 }
-/* Find HmiMain and identify its build by the knob objects themselves: for each known
- * profile, scan memory for its rotary+push vtables; the one whose live objects are present
- * is the running build. No firmware file is read, so this can never block on a slow or
- * unreadable image. An unknown build (no profile's objects found) sets g_unsupported and
- * returns 0 — the knob stays unavailable, so the menu can't be navigated and nothing is
- * written. */
+/* Use measured profiles when the loaded image lacks usable symbols.
+ * A newly resolved pair is not a build ID and cannot authorize coding. */
+static int sample_knob(int initial,int *turn,int *pushed);
 static int knob_init(void){
-    char p[64]; int pid=find_proc("HmiMain"), i, press, pi; unsigned v;
+    char p[64]; int pid=find_proc("HmiMain"), pi, turn, pushed;
     if(g_fd_ro>=0){ close(g_fd_ro); g_fd_ro=-1; }
-    g_prof=NULL; g_hmiver[0]=0;
+    g_prof=NULL; g_hmiver[0]=0; g_unsupported=0;
     if(pid<=0) return 0;
     snprintf(p,sizeof p,"/proc/%d/as",pid); g_fd_ro=open(p,O_RDONLY); if(g_fd_ro<0) return 0;
     for(pi=0;pi<N_HMI_PROFILES;pi++){
         g_prof=&HMI_PROFILES[pi];
-        scan_objects(g_fd_ro);                 /* uses g_prof->vt_rotary/vt_push */
-        if(g_nrot && g_npsh){ strncpy(g_hmiver,g_prof->tag,sizeof g_hmiver-1); break; }
+        scan_objects(g_fd_ro,pi==0);
+        if(!pair_ccs()){
+            L("CCS no unique pair rotary=%d push=%d overflow=%d\n",g_nrot,g_npsh,candidate_overflow);
+            g_nrot=g_npsh=0;
+            if(g_prof==&live_profile) break;
+            continue;
+        }
+        if(g_nrot && g_npsh && sample_knob(1,&turn,&pushed)==0){
+            if(g_prof==&preview_profile) L("controller layout=extended mode=read-only\n");
+            else if(g_prof!=&live_profile) strncpy(g_hmiver,g_prof->tag,sizeof g_hmiver-1);
+            break;
+        }
     }
     if(!(g_nrot && g_npsh)){ g_prof=NULL; g_unsupported=1;
         L("HmiMain pid=%d: no known build matched -> UNSUPPORTED, nothing will be written\n",pid);
         return 0; }
     g_unsupported=0;
     L("HmiMain pid=%d build=%s rotary=%d@0x%08lx push=%d@0x%08lx\n",
-      pid,g_hmiver,g_nrot,(unsigned long)g_rot[0],g_npsh,(unsigned long)g_psh[0]);
-    for(i=0;i<g_nrot;i++){ if(rd_mem(g_rot[i]+g_prof->rot_state,&v,4)!=0) return 0; g_pos[i]=v>>16; }
-    g_release_polls=0;
-    for(i=0;i<g_npsh;i++){
-        if(rd_push(i,&g_cnt[i],&press,&g_down[i])!=0) return 0;
-        if(g_down[i]) g_release_polls=3;
-    }
+      pid,g_hmiver[0]?g_hmiver:"unknown",g_nrot,(unsigned long)g_rot[0],g_npsh,(unsigned long)g_psh[0]);
     return 1;
 }
-/* detents since the last call (+ = clockwise), and whether the knob was just pushed.
- * returns -1 if HmiMain memory is not readable any more (HmiMain restarted). */
-static int knob_poll(int *turn,int *pushed){
-    int i,d,press,down=0; unsigned v; *turn=0; *pushed=0;
+/* Keep each surviving source with its own history. Never use a stale
+ * counter after a missed read, or emit a gesture during discovery. */
+static int sample_knob(int initial,int *turn,int *pushed){
+    int i,d,press,down=0,nr=0,np=0; unsigned v; *turn=0; *pushed=0;
     for(i=0;i<g_nrot;i++){
-        if(rd_mem(g_rot[i]+g_prof->rot_state,&v,4)!=0) return -1;
-        d=(short)(unsigned short)((v>>16)-g_pos[i]); g_pos[i]=v>>16;
-        if(d<=20&&d>=-20&&d) *turn=d;      /* a bigger jump is not a wheel movement */
+        if(read_ccs(g_rot[i],g_prof->vt_rotary,g_prof->rot_state,&v,4)) continue;
+        d=(short)(unsigned short)((v>>16)-g_pos[i]);
+        if(!initial && d<=20&&d>=-20&&d) *turn=d;
+        g_rot[nr]=g_rot[i]; g_pos[nr++]=v>>16;
     }
     for(i=0;i<g_npsh;i++){
-        if(rd_push(i,&v,&press,&d)!=0) return -1;
+        if(rd_push(i,&v,&press,&d)!=0) continue;
         /* down edge, or a short push whose down message fell between two polls */
-        if(!g_down[i] && press && (d || v!=g_cnt[i])) *pushed=1;
-        down|=d; g_down[i]=d; g_cnt[i]=v;
+        if(!initial && !g_down[i] && press && (d || v!=g_cnt[i])) *pushed=1;
+        down|=d; g_psh[np]=g_psh[i]; g_down[np]=d; g_cnt[np++]=v;
     }
+    if(nr!=g_nrot || np!=g_npsh) L("knob readable: rotary=%d/%d push=%d/%d\n",nr,g_nrot,np,g_npsh);
+    g_nrot=nr; g_npsh=np;
+    if(!nr || !np){ *turn=*pushed=0; return -1; }
+    if(initial){ g_release_polls=down?3:0; return 0; }
     /* Require three quiet polls before rearming, even if a simultaneous
      * turn discards this push. A bouncing release must not confirm YES. */
     if(down || *pushed){
@@ -319,6 +412,7 @@ static int knob_poll(int *turn,int *pushed){
     }
     return 0;
 }
+static int knob_poll(int *turn,int *pushed){ return sample_knob(0,turn,pushed); }
 
 /* The knob is read by its own thread: a drawing call can block for seconds while HmiMain, which
  * also reacts to the wheel behind us, holds the graphics. Events are queued in order, with their
@@ -327,13 +421,30 @@ struct ev { double t; int turn, push; };
 #define NEV 64
 static struct ev g_ev[NEV]; static int g_evr, g_evw; static volatile int g_knob;
 static pthread_mutex_t g_mx=PTHREAD_MUTEX_INITIALIZER;
+static int input_reset, preview_only;
+static void knob_lost(void){
+    pthread_mutex_lock(&g_mx);
+    g_knob=0; input_reset=1;
+    pthread_mutex_unlock(&g_mx);
+}
 static void ev_put(int turn,int push,double sampled){
     pthread_mutex_lock(&g_mx);
     if(g_evw-g_evr<NEV){ struct ev *e=&g_ev[g_evw++%NEV]; e->t=sampled; e->turn=turn; e->push=push; }
+    else input_reset=1; /* a dropped turn makes the following push ambiguous */
     pthread_mutex_unlock(&g_mx);
 }
-static int ev_get(struct ev *e){
-    int ok; pthread_mutex_lock(&g_mx); ok=g_evr<g_evw; if(ok) *e=g_ev[g_evr++%NEV]; pthread_mutex_unlock(&g_mx); return ok;
+static int ev_get(struct ev *e,int *preview){
+    int ok;
+    pthread_mutex_lock(&g_mx);
+    *preview=preview_only;
+    if(input_reset){
+        input_reset=0; g_evr=g_evw; ok=-1;
+    } else {
+        ok=g_evr<g_evw;
+        if(ok) *e=g_ev[g_evr++%NEV];
+    }
+    pthread_mutex_unlock(&g_mx);
+    return ok;
 }
 /* HmiMain runs at 11-12: stay just above it, else its reaction to the wheel starves us */
 static void set_prio(int prio){
@@ -341,15 +452,36 @@ static void set_prio(int prio){
     sp.sched_priority=prio; if(pthread_setschedparam(pthread_self(),pol,&sp)!=0) L("priority %d refused\n",prio);
 }
 static void *knob_thread(void *arg){
-    int turn,push; (void)arg;
-    for(;;){
+    int turn,push,misses=0; (void)arg;
+    while(!knob_stopping()){
         /* Discover at menu priority too: below HmiMain the lookup can starve
          * until the inactivity timeout, before the first object is scanned. */
-        if(!g_knob){ set_prio(13); if(knob_init()){ g_knob=1; set_prio(14); } else { sleep(g_unsupported?30:4); continue; } }
+        if(!g_knob){
+            set_prio(13);
+            if(knob_init()){
+                pthread_mutex_lock(&g_mx);
+                if(g_prof==&preview_profile) preview_only=1;
+                g_knob=1;
+                pthread_mutex_unlock(&g_mx);
+                misses=0; set_prio(14);
+            }
+            else {
+                /* HmiMain may exist before its controllers. Avoid a 30 s
+                 * dead period at startup, then back off for unknown builds. */
+                if(misses<3) misses++;
+                int seconds=misses==1?1:misses==2?2:g_unsupported?30:4;
+                for(int tick=0;tick<10*seconds && !knob_stopping();tick++) usleep(100000);
+                continue;
+            }
+        }
         /* A poll spanning a paint (or delayed getting the queue lock) cannot
          * establish that its push was made after that paint. */
         double sampled=now();
-        if(knob_poll(&turn,&push)!=0){ L("knob lost, HmiMain restarted?\n"); g_knob=0; continue; }
+        if(knob_poll(&turn,&push)!=0){
+            knob_lost();
+            if(!knob_stopping()) L("controller lost: rediscovering rotary and push\n");
+            continue;
+        }
         /* turn and push seen in the same 20 ms: order unknown, the push is dropped */
         if(turn) ev_put(turn,0,sampled); else if(push) ev_put(0,1,sampled);
         usleep(20000);
@@ -360,8 +492,10 @@ static void *knob_thread(void *arg){
 static int read_block(const char *path,unsigned char *data,size_t len){
     FILE *f=fopen(path,"rb");
     memset(data,0,len);
-    if(!f) return 0;
+    if(!f){ L("coding read unavailable %s errno=%d\n",path,errno); return 0; }
     size_t n=fread(data,1,len,f);
+    if(n!=len) L("coding read incomplete %s bytes=%u expected=%u\n",
+                 path,(unsigned)n,(unsigned)len);
     fclose(f);
     return n==len;
 }
@@ -547,6 +681,11 @@ int main(int argc,char**argv){
     enum { S_MENU, S_CONFIRM, S_WRITING, S_DONE, S_CYCLE, S_INSTALL, S_ANDROID, S_MODE } st = S_MENU;
     enum { R_APPLY=NOPT, R_RESTORE, R_REMOVE, R_INSTALL, R_ANDROID, R_BOTH, R_CANCEL };
     const int carplay=enabled("DXMENU_CARPLAY");
+    /* A replacement menu must work even with a launcher that predates v9.
+     * Only the prompt changes: installation still needs a fresh YES. */
+    const char *flow=getenv("DXMENU_DIRECT_INSTALL");
+    const int direct=!flow || strcmp(flow,"0")!=0;
+    int after_apply=0;
     const int android=g_n>0 && enabled("DXMENU_ANDROID_AUTO");
     int pending_request=0;
     double yes_visible=0;
@@ -576,7 +715,7 @@ int main(int argc,char**argv){
         }
     }
     if(g_cafid[4]==0xF9) check_verdict(vusb);
-    const int can_install=carplay && g_n>0 && complete && install_ready(cur);
+    int can_install=carplay && g_n>0 && complete && install_ready(cur);
     const int offer_hud=can_install && enabled("DXMENU_HUD");
     const int offer_both=can_install && android && enabled("DXMENU_BOTH");
     int hud=0, both=0;
@@ -586,20 +725,54 @@ int main(int argc,char**argv){
         row[NROW++]=k;
     }
     for(i=0;i<NOPT;i++) want[i]=1;   /* the signed combination: all ON */
-    if(pthread_create(&th,0,knob_thread,0)!=0) L("no knob thread\n");
+    stop_requested=0;
+    const int input_started=pthread_create(&th,0,knob_thread,0)==0;
+    int preview=0;
+    if(!input_started) L("no knob thread\n");
+    int last_controller=-1;
     set_prio(13);
 
     for(;;){
         /* ---- input: one event at a time, the page is drawn once the queue is empty ---- */
         int more; turn=pushed=0;
         if(knob!=g_knob){ knob=g_knob; dirty=1; }
+        /* A dynamically recognized wheel can have no build tag. Never
+         * leave APPLY undecided when its CAFD is also unavailable. */
+        if(knob && g_verdict==-1 && g_prof==&live_profile) check_verdict(vusb);
+        /* Controller discovery is independent of coding eligibility. A match
+         * alone is not proof of gestures; those are logged separately. */
+        enum { INPUT_WAITING, INPUT_MATCHED, INPUT_UNKNOWN, INPUT_FAILED };
+        int controller=!input_started ? INPUT_FAILED : knob ? INPUT_MATCHED :
+                       g_unsupported ? INPUT_UNKNOWN : INPUT_WAITING;
+        if(controller!=last_controller){
+            L("controller=%s\n",controller==INPUT_MATCHED?"matched":
+              controller==INPUT_UNKNOWN?"no-profile":controller==INPUT_FAILED?"unavailable":"searching");
+            last_controller=controller;
+            dirty=1;
+        }
         /* A blocked redraw must not let late input revive an expired prompt. */
-        more=ev_get(&e);
+        more=ev_get(&e,&preview);
+        if(preview && NROW!=NOPT+1){
+            /* Sticky until process exit, including a reconnect on YES. */
+            NROW=NOPT+1; row[NOPT]=R_CANCEL; sel=0;
+            yes=0; yes_visible=0; dirty=1; st_drawn=-1;
+            if(st!=S_DONE && st!=S_WRITING) st=S_MENU;
+        }
+        if(more<0){
+            /* A reconnect can happen entirely during a blocked paint.
+             * Repaint NO before accepting any new confirmation. */
+            more=0; yes=0; yes_visible=0; dirty=1; st_drawn=-1;
+            L("controller reset: pending gestures discarded\n");
+        }
         if(st!=S_DONE && st!=S_WRITING &&
            (now()-t_act>=timeout_s || (more && now()-e.t>=timeout_s))){
-            L("inactivity timeout\n"); strcpy(done_big,"TIMEOUT"); strcpy(done_sub,"NOTHING WRITTEN - REMOVE USB"); st=S_DONE; t_done=now(); dirty=1;
+            L("inactivity timeout\n");
+            if(!after_apply) strcpy(done_big,"TIMEOUT");
+            strcpy(done_sub,after_apply?"NO INSTALL - REMOVE USB":"NOTHING WRITTEN - REMOVE USB");
+            st=S_DONE; t_done=now(); dirty=1;
         } else if(more){
             turn=e.turn; pushed=e.push;
+            if(preview && st!=S_MENU) turn=pushed=0;
             L("knob turn=%d push=%d state=%d sel=%d\n",turn,pushed,st,sel);
             /* only what was done while looking at the current page counts on that page */
             /* NO can return to the menu with more gestures queued. Do not let
@@ -618,7 +791,7 @@ int main(int argc,char**argv){
             if(turn){ sel+=turn; if(sel<0) sel=0; if(sel>=NROW) sel=NROW-1; note=""; }
             else if(pushed){       /* a push in the same poll as a turn is ambiguous: ignored */
                 int k=row[sel];
-                if(k<NOPT) want[k]=!want[k];
+                if(k<NOPT){ if(!preview) want[k]=!want[k]; }
                 else if(k==R_CANCEL){ st=S_DONE; strcpy(done_big,"CANCELLED"); strcpy(done_sub,"NOTHING WRITTEN - REMOVE USB"); t_done=now(); }
                 else if(k==R_ANDROID){ yes=0; st=S_ANDROID; }
                 else {
@@ -626,7 +799,7 @@ int main(int argc,char**argv){
                     if(k==R_INSTALL || k==R_BOTH){
                         both=k==R_BOTH;
                         hud=yes=0;
-                        st=offer_hud && !both ? S_MODE : S_CYCLE;
+                        st=offer_hud && !both ? S_MODE : direct ? S_INSTALL : S_CYCLE;
                     }
                     else if(k==R_APPLY && g_verdict==VERDICT_INCOMPATIBLE) { /* verdict banner explains; refuse */ }
                     else if(k==R_APPLY && !all) note="ONLY THE ALL-ON SET IS SIGNED: SET EVERY OPTION ON";
@@ -635,7 +808,7 @@ int main(int argc,char**argv){
             /* The second choice (HUD) requires a freshly painted highlight
              * just like YES. Choosing a mode confirms neither install gate. */
             if(turn) yes=turn>0;
-            else if(pushed && knob){ hud=yes; yes=0; st=S_CYCLE; }
+            else if(pushed && knob){ hud=yes; yes=0; st=direct?S_INSTALL:S_CYCLE; }
         } else if(st==S_ANDROID){
             if(turn) yes=turn>0;
             else if(pushed){
@@ -653,19 +826,25 @@ int main(int argc,char**argv){
                 if(!yes) st=S_MENU;
                 else if(st==S_CYCLE){ yes=0; st=S_INSTALL; }
                 else {
-                    int fresh=can_install && knob && read_coding(cur);
+                    int fresh=can_install && knob && enabled("DXMENU_CARPLAY") && read_coding(cur);
                     if(fresh) check_verdict(vusb);
                     if(fresh && install_ready(cur) &&
                        (!both || (offer_both && enabled("DXMENU_BOTH") &&
                                   enabled("DXMENU_CARPLAY") && enabled("DXMENU_ANDROID_AUTO")))){
-                        L("user confirmed full ignition cycle and requested installation: %s\n",both?"BOTH":hud?"HUD TEST":"STANDARD");
+                        if(direct) L("installation confirmed, persistence not verified: %s\n",both?"BOTH":hud?"HUD TEST":"STANDARD");
+                        else L("user confirmed full ignition cycle and requested installation: %s\n",both?"BOTH":hud?"HUD TEST":"STANDARD");
                         pending_request=both?19:hud?18:16;
                         strcpy(done_big,both?"BOTH REQUESTED":hud?"HUD TEST REQUESTED":"INSTALL REQUESTED");
                         strcpy(done_sub,"KEEP USB - KEEP IGNITION ON");
                     } else {
+                        done_col=C_ALARM;
                         strcpy(done_big,"INSTALL BLOCKED"); strcpy(done_sub,"CHECK CODING AND USB - NO INSTALL");
                     }
                     st=S_DONE; t_done=now()-(pending_request?8:0);
+                }
+                if(st==S_MENU && after_apply){
+                    strcpy(done_sub,"NO INSTALL - REMOVE USB");
+                    st=S_DONE; t_done=now()-8;
                 }
             }
         } else if(st==S_CONFIRM){
@@ -692,18 +871,32 @@ int main(int argc,char**argv){
             if(st==S_MENU){
                 ctext(w,16,"0XSPER CODER",4,C_FG);
                 { const char *km; gf_color_t kc;
-                  if(g_verdict==VERDICT_INCOMPATIBLE){ km=g_vreason; kc=C_ALARM; }
+                  char blocked[112];
+                  if(preview){ km="KNOB TEST - READ ONLY - SELECT CANCEL TO EXIT"; kc=C_WARN; }
+                  else if(g_verdict==VERDICT_INCOMPATIBLE){
+                      const char *input=controller==INPUT_MATCHED?"KNOB MATCHED":
+                          controller==INPUT_UNKNOWN?"NO KNOB PROFILE":
+                          controller==INPUT_FAILED?"KNOB UNAVAILABLE":"SEARCHING KNOB";
+                      if(!complete)
+                          snprintf(blocked,sizeof blocked,"INCOMPLETE CODING READ / %s",input);
+                      else if(!signature_policy_ok(g_sig,NULL,0))
+                          snprintf(blocked,sizeof blocked,"UNSUPPORTED HEADER %02X%02X%02X%02X / %s",
+                                   g_sig[0],g_sig[1],g_sig[2],g_sig[3],input);
+                      else
+                          snprintf(blocked,sizeof blocked,"%.72s / %s",g_vreason,input);
+                      km=blocked; kc=C_ALARM;
+                  }
                   else if(g_verdict==VERDICT_DEJA_CODE){ km="CODED NOW - PERSISTENCE NOT VERIFIED"; kc=C_WARN; }
                   else if(note[0]){ km=note; kc=C_WARN; }
                   else if(knob){ km="TURN TO NAVIGATE   PUSH TO SELECT"; kc=C_DIM; }
                   else if(g_unsupported){ km="UNSUPPORTED HMIMAIN BUILD - NOTHING WILL BE WRITTEN"; kc=C_ALARM; }
                   else { km="SEARCHING KNOB... NAVIGATION INACTIVE"; kc=C_WARN; }
-                  ctext(w,56,km,2,kc); }
+                  ctext(w,56,km,text_w(km,2)>w-16?1:2,kc); }
                 int ry=88, rh=(h-126)/NROW; if(rh>52) rh=52;
                 for(i=0;i<NROW;i++){ int y=ry+i*rh, k=row[i];
                     if(i==sel) rect(w/14,y-(rh-2-21)/2,w-2*(w/14),rh-2,C_SEL);
                     char line[96]; const char *m=i==sel?"> ":"  ";
-                    if(k<NOPT){ snprintf(line,sizeof line,"%s%-18s %-3s      CAR NOW: %s",m,FEAT[k].name,want[k]?"ON":"OFF",cur[k]?"ON":"OFF");
+                    if(k<NOPT){ snprintf(line,sizeof line,"%s%-18s %-3s      CAR NOW: %s",m,FEAT[k].name,preview?"":want[k]?"ON":"OFF",complete?(cur[k]?"ON":"OFF"):"?");
                         text(w/12,y,line,3,want[k]?C_OK:C_DIM); }
                     else { snprintf(line,sizeof line,"%s%s",m,k==R_APPLY?"APPLY CODING":k==R_RESTORE?"RESTORE ORIGINAL CODING":k==R_REMOVE?"REMOVE CARPLAY":k==R_INSTALL?"INSTALL CARPLAY":k==R_ANDROID?"INSTALL ANDROID AUTO":k==R_BOTH?"INSTALL BOTH":"CANCEL");
                         text(w/12,y,line,3,k==R_APPLY?C_ACCENT:C_WARN); } }
@@ -719,6 +912,7 @@ int main(int argc,char**argv){
                 ctext(w,h/2-60,st==S_MODE?"HUD TEST IS EXPERIMENTAL":
                       st==S_ANDROID?"COMPATIBILITY NOT VERIFIED - KEEP IGNITION ON":
                       st==S_CYCLE?"CONFIRM FULL IGNITION OFF THEN ON SINCE CODING":
+                      st==S_INSTALL && after_apply?"CODING READ BACK - KEEP IGNITION ON":
                       st==S_INSTALL?"PERSISTENCE NOT VERIFIED - KEEP IGNITION ON":
                       "IGNITION ON - DO NOT REMOVE USB DURING WRITE",2,C_WARN);
                 if(both && (st==S_CYCLE || st==S_INSTALL))
@@ -726,7 +920,7 @@ int main(int argc,char**argv){
                 else if(offer_hud && (st==S_CYCLE || st==S_INSTALL))
                     ctext(w,h/2-34,hud?"HUD TEST PARKED ONLY":"STANDARD",3,hud?C_WARN:C_FG);
                 for(i=0;i<2;i++){ int y=h/2+i*60; if(i==yes) rect(w/3,y-10,w/3,46,C_SEL);
-                    ctext(w,y,i?accept:st==S_MODE?"STANDARD":"NO, GO BACK",st==S_MODE?3:4,i==yes?C_FG:C_DIM); }
+                    ctext(w,y,i?accept:st==S_MODE?"STANDARD":after_apply?"NO, FINISH":"NO, GO BACK",st==S_MODE?3:4,i==yes?C_FG:C_DIM); }
                 ctext(w,h-50,"TURN TO CHOOSE   PUSH TO CONFIRM",2,C_DIM);
             } else if(st==S_WRITING){
                 ctext(w,h/2-60,"0XSPER CODER",3,C_DIM);
@@ -775,7 +969,8 @@ int main(int argc,char**argv){
             if(was_bad && writer_rc!=WR_OK){ L("recovery rc=%d, still incoherent\n",writer_rc); writer_rc=WR_INCOHERENT; }
             L("writer rc=%d\n",writer_rc); log_save();
             done_col=C_WARN;
-            if(writer_rc!=WR_INCOHERENT){ int p=0; read_coding(cur);
+            int reread=0;
+            if(writer_rc!=WR_INCOHERENT){ int p=0; reread=read_coding(cur);
                 for(i=0;i<NOPT;i++){ coded&=cur[i]; p+=snprintf(fl+p,sizeof fl-p,"%s%s %s",i?"  ":"",FEAT[i].name,cur[i]?"ON":"OFF"); if(p>=(int)sizeof fl) break; } }
             result=13;
             switch(writer_rc){
@@ -793,6 +988,21 @@ int main(int argc,char**argv){
             }
             snprintf(done_big,sizeof done_big,"%s",big);
             snprintf(done_sub,sizeof done_sub,"%s",sub);
+            if(direct && carplay && !revert && (result==10 || result==12)){
+                /* Only a complete, eligible read-back can open a fresh prompt.
+                 * Never carry a YES or gestures from the blocking writer across. */
+                if(reread) check_verdict(vusb);
+                can_install=complete && reread && g_n>0 && g_knob && install_ready(cur);
+                if(can_install){
+                    after_apply=1; both=hud=yes=0; yes_visible=0;
+                    t_act=now(); st=S_INSTALL; dirty=1; st_drawn=-1;
+                    L("coding read back; offering CarPlay, default NO\n");
+                    continue;
+                }
+                L("post-coding installation unavailable\n");
+                strcpy(done_sub,"CHECK CODING AND USB - NO INSTALL");
+                done_col=C_WARN;
+            }
             st=S_DONE; t_done=now(); dirty=1; st_drawn=-1; continue;
         }
         /* the incoherent-state alarm stays up: no auto-close */
@@ -802,7 +1012,14 @@ int main(int argc,char**argv){
         }
     }
 
-    if(g_fd_ro>=0) close(g_fd_ro);
+    if(input_started){
+        pthread_mutex_lock(&stop_mx);
+        stop_requested=1;
+        pthread_mutex_unlock(&stop_mx);
+        int joined=pthread_join(th,NULL);
+        if(joined) L("knob join failed rc=%d\n",joined);
+        else if(g_fd_ro>=0){ close(g_fd_ro); g_fd_ro=-1; }
+    }
     release_display(cid,shown);
     L("=== dxmenu end result=%d writer_rc=%d ===\n",result,writer_rc);
     return result;

@@ -43,6 +43,7 @@ static int car, bad_read, cut; /* cut : une lecture a vraiment ete tronquee */ s
 #define opendir(p) ((DIR *)0)
 #define getenv(n) ((char *)s_env(n))
 #define pthread_create(a,b,f,d) ((void)(f), g_knob = 1, 0)
+#define pthread_join(t,r) 0 /* pthread_create above starts no real thread */
 #define setenv(a,b,c) 0
 #define mkdir(a,b) 0
 #define main menu_main
@@ -59,7 +60,12 @@ static int car, bad_read, cut; /* cut : une lecture a vraiment ete tronquee */ s
 #undef stat
 #undef getenv
 static unsigned char B_hmi[120], B_sig[132] = { 0, 0, 0, 0x20 }, B_caf[8] = { 5, 0, 0, 0, 0xF9, 7, 6, 0x3B }, B_mir[120];
-static const char *s_env(const char *n) { return car && !strcmp(n, "DXMENU_CARPLAY") ? "1" : 0; }
+static const char *s_env(const char *n) {
+    /* Exercise the legacy two-prompt flow here; sim_menu_modes also
+     * exercises the default and the explicit direct-install launcher. */
+    if(!strcmp(n,"DXMENU_DIRECT_INSTALL")) return "0";
+    return car && !strcmp(n, "DXMENU_CARPLAY") ? "1" : 0;
+}
 static FILE *s_fopen(const char *p) { if (!car) return 0; if (strstr(p, "Cod_Backup/HMI")) return (FILE *)B_mir; if (strstr(p, "Cod_Master/HMI")) return (FILE *)B_hmi; if (strstr(p, "Signature")) return (FILE *)B_sig; if (strstr(p, "CAF_ID")) return (FILE *)B_caf; return 0; }
 static size_t s_fread(void *b, size_t n, FILE *f) { if (bad_read && T > 5) { n /= 2; cut = 1; } memcpy(b, f, n); return n; }
 static int s_statm(const char *p, struct stat *st) { memset(st, 0, sizeof *st); st->st_mode = S_IFREG; st->st_size = strstr(p, ".p7b") ? 607 : 67; return 0; }
