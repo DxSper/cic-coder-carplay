@@ -52,6 +52,13 @@ display-path timer, not the end of the extra reads. Share only redacted
 include the CIC software version and integration level, not the VIN.
 Do not retry a write, post a dump or use another model's coding data.
 
+To prepare a short reply from an existing log, run
+`python -I tools/refusal_report.py DXMENU.TXT` locally. This optional helper
+prints only recognized CAFD refusal fields, without paths or free text.
+Review the output before sharing. Missing checks are not inferred. Exit 0
+means a refusal was found, 1 means none was recognized and 2 means the
+input could not be read or the arguments were invalid.
+
 ## Regression evidence
 
 `sh tools/bench/sim/run_menu.sh src/dxmenu.c 20000` tests the real menu
