@@ -315,6 +315,15 @@ cpl_install() {
     CPAY="$USB/CPL"
     CDIR=/mnt/hbdebug/cpl
     CTARGET="$PLUG/CPL"
+    CTMP=/tmp/cpl_plugin
+    CTXN="$CTARGET/.CPPlugin.txn"
+    # A previous installation already has everything it needs on flash.
+    # Do not require room for another installation or repeat HDD changes.
+    if [ -e "$CTXN.active" ] || [ -L "$CTXN.active" ]; then
+        prog "4 RECOVERING MENU PLUGIN"
+        cpl_flash
+        return 1
+    fi
     [ -d "$CPAY" ] || {
         echo "CPL_NO_PAYLOAD"
         return 0
@@ -368,7 +377,6 @@ cpl_install() {
     prog "80 INSTALLING THE MENU PLUGIN"
     # The plugin by way of /tmp (RAM): the old one is only touched when the new one is complete in the car. Plain files:
     # the CIC's /tmp has no directories ("mkdir: Function not implemented").
-    CTMP=/tmp/cpl_plugin
     for S in so xml manifest; do
         cp "$CPAY/CPPlugin.$S" "$CTMP.$S" && "$V" verify "$CTMP.$S" "$CPAY/CPPlugin.$S" || {
             echo "CPL_PLUGIN_NOT_READ CPPlugin.$S (stick pulled out?): the installed plugin stays"
@@ -376,47 +384,114 @@ cpl_install() {
             return 1
         }
     done
+    cpl_flash || return 1
+    cpl_alt_plugins
+}
+
+cpl_flash() {
+    # Until pending is removed, every saved original belongs to rollback.
+    # Never adopt unrelated files as backups or write through symlinks.
+    for P in "$CTXN.active" "$CTXN.pending" \
+        "$CTXN.so.new" "$CTXN.so.old" "$CTXN.so.absent" \
+        "$CTXN.xml.new" "$CTXN.xml.old" "$CTXN.xml.absent" \
+        "$CTXN.manifest.new" "$CTXN.manifest.old" "$CTXN.manifest.absent"; do
+        if [ -L "$P" ] || { [ -e "$P" ] && { [ ! -f "$P" ] || [ ! -f "$CTXN.active" ]; }; }; then
+            echo "CPL_PLUGIN_TRANSACTION_CONFLICT $P"
+            rm -f "$CTMP.so" "$CTMP.xml" "$CTMP.manifest"
+            return 1
+        fi
+    done
     CCHG=0
-    for S in so xml manifest; do "$V" verify "$CTARGET/CPPlugin.$S" "$CTMP.$S" || CCHG=1; done
+    if [ -f "$CTXN.active" ]; then
+        CCHG=1
+    else
+        for S in so xml manifest; do "$V" verify "$CTARGET/CPPlugin.$S" "$CTMP.$S" || CCHG=1; done
+    fi
     if [ "$CCHG" = 1 ]; then
         flush
         mount -uw /mnt/EFS_RO || mount -u -w /dev/fs0p3 /mnt/EFS_RO || {
             echo CPL_REMOUNT_RW_FAIL_NO_CHANGE
+            rm -f "$CTMP.so" "$CTMP.xml" "$CTMP.manifest"
             return 1
         }
         COK=1
         # One level at a time: the CIC's mkdir -p walks up to /mnt, which fails there (wdijahah's 2026.12.19).
         [ -d "${CTARGET%/*}" ] || mkdir "${CTARGET%/*}" || COK=0
         [ "$COK" = 1 ] && { [ -d "$CTARGET" ] || mkdir "$CTARGET" || COK=0; }
-        # Stage the entire changed set before touching any installed file.
-        # A failed copy is not evidence that deleting the old plugin is safe.
+        # A retry finishes recovery first and stops for inspection. Never
+        # reuse old backups for another update, even with the same payload.
+        if [ -f "$CTXN.active" ]; then
+            echo CPL_PLUGIN_RECOVERY
+            COK=0
+        elif [ "$COK" = 1 ]; then
+            echo 1 > "$CTXN.active" && flush || COK=0
+        fi
         CSTAGED=
         for S in so xml manifest; do
             [ "$COK" = 1 ] || break
             "$V" verify "$CTARGET/CPPlugin.$S" "$CTMP.$S" && continue
-            STAGE="$CTARGET/.CPPlugin.$S.new"
-            rm -f "$STAGE" || { COK=0; break; }
+            STAGE="$CTXN.$S.new"
             CSTAGED="$S $CSTAGED"
+            [ ! -L "$CTARGET/CPPlugin.$S" ] || { COK=0; break; }
+            if [ ! -f "$CTARGET/CPPlugin.$S" ]; then
+                [ ! -e "$CTARGET/CPPlugin.$S" ] && echo 1 > "$CTXN.$S.absent" ||
+                    { COK=0; break; }
+            fi
             cp "$CTMP.$S" "$STAGE" && chmod 555 "$STAGE" &&
                 "$V" verify "$STAGE" "$CTMP.$S" || COK=0
         done
         if [ "$COK" = 1 ]; then
-            flush
+            flush && echo 1 > "$CTXN.pending" && flush || COK=0
+        fi
+        if [ "$COK" = 1 ]; then
             # Reverse staging order puts the executable last.
             for S in $CSTAGED; do
-                mv -f "$CTARGET/.CPPlugin.$S.new" "$CTARGET/CPPlugin.$S" &&
-                    "$V" verify "$CTARGET/CPPlugin.$S" "$CTMP.$S" || {
+                LIVE="$CTARGET/CPPlugin.$S"
+                { [ -f "$CTXN.$S.absent" ] || { mv -f "$LIVE" "$CTXN.$S.old" && flush; }; } &&
+                    mv -f "$CTXN.$S.new" "$LIVE" &&
+                    "$V" verify "$LIVE" "$CTMP.$S" || {
                         echo "CPL_PLUGIN_COMMIT_FAILED CPPlugin.$S"
                         COK=0
                         break
                     }
             done
-        else
+            if [ "$COK" = 1 ]; then
+                flush && rm -f "$CTXN.pending" || COK=0
+            fi
+        elif [ -n "$CSTAGED" ]; then
             echo "CPL_PLUGIN_STAGE_FAILED (installed files unchanged)"
         fi
-        for S in $CSTAGED; do
-            rm -f "$CTARGET/.CPPlugin.$S.new"
-        done
+        # Restoring by rename consumes the backup. A second interruption
+        # leaves already restored files untouched on the next recovery.
+        if [ -f "$CTXN.active" ] && [ -f "$CTXN.pending" ]; then
+            CRESTORED=1
+            for S in manifest xml so; do
+                LIVE="$CTARGET/CPPlugin.$S"
+                if [ -f "$CTXN.$S.old" ]; then
+                    mv -f "$CTXN.$S.old" "$LIVE" || CRESTORED=0
+                elif [ -f "$CTXN.$S.absent" ]; then
+                    rm -f "$LIVE" || CRESTORED=0
+                fi
+            done
+            if [ "$CRESTORED" = 1 ] && flush && rm -f "$CTXN.pending"; then
+                echo CPL_PLUGIN_ROLLED_BACK
+            else
+                echo CPL_PLUGIN_ROLLBACK_FAILED
+                COK=0
+            fi
+        fi
+        # Persist the decision before discarding any recovery evidence.
+        if [ -f "$CTXN.active" ] && [ ! -f "$CTXN.pending" ]; then
+            CCLEAN=1
+            if flush; then
+                for S in so xml manifest; do
+                    rm -f "$CTXN.$S.new" "$CTXN.$S.old" "$CTXN.$S.absent" || CCLEAN=0
+                done
+            else
+                CCLEAN=0
+            fi
+            [ "$CCLEAN" = 1 ] && flush && rm -f "$CTXN.active" || COK=0
+        fi
         flush
         mount -ur /mnt/EFS_RO || mount -u -r /dev/fs0p3 /mnt/EFS_RO || {
             echo "CPL_REMOUNT_RO_FAILED"
@@ -435,7 +510,10 @@ cpl_install() {
         echo CPL_PLUGIN_SAME
     fi
     rm -f "$CTMP.so" "$CTMP.xml" "$CTMP.manifest"
+    return 0
+}
 
+cpl_alt_plugins() {
     for ALT in /mnt/hbuser/*/ro/Plugins; do
         [ -d "$ALT" ] || continue
         [ -d "$ALT/CPL" ] || mkdir "$ALT/CPL" || {
