@@ -104,6 +104,10 @@ def render(rows, source):
             lines.extend(["The [E84 refusal](E84-DIAGNOSTIC.md) establishes only that "
                           "the menu displayed a refusal. Knob operation, coding and "
                           "CarPlay support remain unproven.", ""])
+        if any(r["scenario"] == "third_party_plugin" for r in items):
+            lines.extend(["Third-party plugin reports do not validate this USB stick, "
+                          "CarPlay, coding or persistence. A CIC coding index is not "
+                          "an HmiMain build or a CAFD version.", ""])
         if any(r["vehicle"] == "F11" and r["outcome"] == "reported_working" for r in items):
             lines.extend(["The F11 report leaves prior coding and the need for a write unresolved.", ""])
 

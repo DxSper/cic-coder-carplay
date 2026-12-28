@@ -10,8 +10,11 @@ Each result applies only to the recorded scenario and configuration. Community r
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | E70-01 | E70 | 2011 | unknown | unknown | 015_015_015 (absent) | v0.3.0 | community | menu | catalogue_refusal | not_applicable | E84-DIAGNOSTIC.md |
 | E84-01 | E84 | 2009 | factory | unknown | 015_015_015 (absent) | v0.3.0 | community | menu | catalogue_refusal | not_applicable | E84-DIAGNOSTIC.md |
+| E87-01 | E87 | unknown | unknown | unknown | unknown | not_applicable | community | third_party_plugin | reported_plugin_running | unknown | Volume Popup v1.1 post 21 (CIC C1A) |
 
 The [E84 refusal](E84-DIAGNOSTIC.md) establishes only that the menu displayed a refusal. Knob operation, coding and CarPlay support remain unproven.
+
+Third-party plugin reports do not validate this USB stick, CarPlay, coding or persistence. A CIC coding index is not an HmiMain build or a CAFD version.
 
 ## F-series
 
@@ -45,6 +48,7 @@ Cells list report IDs for each scenario, including refusals. A dash means no rep
 | coding | - | - | - | - |
 | carplay | - | F11-01 | - | - |
 | rollback | - | - | - | - |
+| third_party_plugin | E87-01 | - | - | - |
 
 ### Factory and retrofit coverage
 
@@ -54,7 +58,7 @@ Keep retrofit units separate from factory units even on the same chassis. Record
 | --- | --- | --- | --- |
 | factory | E84-01 | - | - |
 | retrofit | - | - | - |
-| unknown | E70-01 | F11-01 | - |
+| unknown | E70-01, E87-01 | F11-01 | - |
 
 ## Catalogue evidence
 

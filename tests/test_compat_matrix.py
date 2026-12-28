@@ -31,6 +31,15 @@ class MatrixTest(unittest.TestCase):
         self.assertIn("**F10** (bench validation only", page)
         self.assertIn("**F30** (coding survived a power cycle)", page)
 
+    def test_plugin_report_is_not_stick_evidence(self):
+        plugin = next(r for r in ROWS if r["report"] == "E87-01")
+        page = matrix.render([plugin], SOURCE)
+        coverage = page.split("## Feature evidence and gaps")[1].split("### Factory")[0]
+        self.assertIn("| third_party_plugin | E87-01 | - | - | - |", coverage)
+        self.assertEqual(coverage.count("E87-01"), 1)
+        self.assertEqual((plugin["hmi_build"], plugin["cafd"], plugin["persistence"]),
+                         ("unknown", "unknown", "unknown"))
+
     def test_retrofit_unknown_and_simulation(self):
         base = dict(ROWS[0], origin="retrofit", scenario="audio", vehicle="F30",
                     cafd="007_006_059", outcome="unknown", reference="a|b\nc")
