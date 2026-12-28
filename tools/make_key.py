@@ -90,6 +90,18 @@ def checked_path(root, name, ap):
     return p
 
 
+def diagnostic_files():
+    launcher_path = ROOT / "src/native_read.src.sh"
+    reader_path = ROOT / "key/dx/support.sh"
+    if any(p.resolve() != p for p in (launcher_path, reader_path)):
+        raise ValueError("linked diagnostic input")
+    launcher = launcher_path.read_bytes()
+    reader = reader_path.read_bytes()
+    if not launcher or not reader:
+        raise ValueError("empty diagnostic input")
+    return {"dx/native-read.sh": reader, "copie_scr.sh": transform(launcher)}
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--mfi", type=Path)
@@ -103,13 +115,13 @@ def main():
     if a.diagnostic:
         if a.arm or a.mfi is not None:
             ap.error("--diagnostic cannot be combined with --arm or --mfi")
-        launcher = checked_path(ROOT, "src/native_read.src.sh", ap).read_bytes()
-        reader = checked_path(ROOT, "key/dx/support.sh", ap).read_bytes()
-        if not launcher or not reader:
-            ap.error("empty diagnostic input")
+        try:
+            files = diagnostic_files()
+        except ValueError as exc:
+            ap.error(str(exc))
         (a.out / "dx").mkdir(parents=True)
-        (a.out / "dx/native-read.sh").write_bytes(reader)
-        (a.out / "copie_scr.sh").write_bytes(transform(launcher))
+        for name, payload in files.items():
+            (a.out / name).write_bytes(payload)
         return
 
     # A clean checkout can use the template. Never mix a partial local build

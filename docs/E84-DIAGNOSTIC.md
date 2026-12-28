@@ -160,6 +160,12 @@ incomplete or unavailable result is inconclusive. The probe does not check
 the vehicle model, read a VIN, test persistence or authorize coding.
 Physical USB startup on E70/E84 is not verified.
 
+Before insertion, run `python -I tools/stick_assistant.py DRIVE_ROOT`
+from the same source revision. For this diagnostic, it compares both
+scripts byte for byte and rejects a mixed installer. For a normal coder
+stick it checks the layout, not payload integrity. If the file system
+is unknown, verify FAT32 in the drive properties.
+
 ## Optional on-unit reading with the coder (source builds only, not v0.3.1)
 
 On a stick built from this revision, an empty `NATIVE.ON` file at the
