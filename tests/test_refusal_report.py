@@ -45,6 +45,23 @@ class ReportTest(unittest.TestCase):
         self.assertEqual(self.run_log(REFUSED.rstrip() + b" PRIVATE\n").returncode, 1)
         self.assertEqual(self.run_log(None).returncode, 2)
 
+    def test_clock_reset_without_next_header(self) -> None:
+        # A partial log from a later boot must not complete an earlier report.
+        with_screen = self.run_log(REFUSED + SCREEN + CHECK.replace(b"63.65", b"2.01"))
+        self.assertEqual(with_screen.stdout.strip(),
+                         "1. CAFD 015_015_015 NOT IN CATALOG | display=shown elapsed=7.09s")
+        without_screen = self.run_log(REFUSED + SCREEN.replace(b"63.50", b"9.00") + CHECK)
+        self.assertEqual(without_screen.stdout.strip(), "1. CAFD 015_015_015 NOT IN CATALOG")
+
+    def test_same_tick_and_restart_without_header(self) -> None:
+        result = self.run_log(REFUSED + SCREEN + CHECK.replace(b"63.65", b"63.50")
+                              + REFUSED.replace(b"56.48", b"1.99") + SCREEN)
+        self.assertEqual(result.returncode, 0)
+        first, second = result.stdout.splitlines()
+        self.assertIn("caf_check=stable", first)
+        self.assertTrue(second.startswith("2. CAFD 015_015_015"))
+        self.assertIn("display=shown", second)
+
 
 if __name__ == "__main__":
     unittest.main()

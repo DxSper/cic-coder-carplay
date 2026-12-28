@@ -4,7 +4,7 @@ import sys
 from pathlib import Path
 from typing import Iterable, Iterator
 
-STAMP = re.compile(rb"[0-9]{1,12}\.[0-9]{2} (.*)")
+STAMP = re.compile(rb"([0-9]{1,12})\.([0-9]{2}) (.*)")
 REFUSAL = re.compile(rb"verdict=0 CAFD ([0-9]{3}_[0-9]{3}_[0-9]{3}) NOT IN CATALOG - no action")
 DISPLAY = re.compile(rb"refusal display=([01]) elapsed=([0-9]{1,3}\.[0-9]{2})s")
 CHECK = re.compile(rb"caf_check=(stable|changed|unavailable) hmi_mirror=(match|different|absent|unavailable)")
@@ -13,12 +13,18 @@ CHECK = re.compile(rb"caf_check=(stable|changed|unavailable) hmi_mirror=(match|d
 def reports(lines: Iterable[bytes]) -> Iterator[str]:
     pending = ""
     displayed = False
+    last_tick = -1
     for raw in lines:
         stamp = STAMP.fullmatch(raw.strip())
         if not stamp:
             continue
-        line = stamp[1]
-        if line.startswith((b"===", b"verdict=")):
+        # dxmenu uses CLOCK_MONOTONIC. Even if a header was lost when
+        # appending logs, a backward step breaks the chain of evidence.
+        tick = int(stamp[1]) * 100 + int(stamp[2])
+        line = stamp[3]
+        reset = tick < last_tick
+        last_tick = tick
+        if reset or line.startswith((b"===", b"verdict=")):
             if pending:
                 yield pending
             pending = ""
