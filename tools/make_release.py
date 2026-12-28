@@ -3,7 +3,7 @@
 
   python tools/make_release.py --version X.Y.Z --out DIR [--arm]
 
-Assembles the stick (key/ template: compiled binaries + CarPlay + bundled MFi),
+Assembles the public stick without an MFi identity,
 zips the contents at the ZIP ROOT so users unzip straight onto a FAT32 stick,
 and writes SHA256SUMS + build-log.txt next to the zip. --arm makes a one-attempt
 stick.
@@ -14,11 +14,10 @@ import subprocess
 import sys
 import tempfile
 import zipfile
-from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from make_key import USB_BINARIES
+from make_key import PUBLIC_FILES, USB_BINARIES
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -37,7 +36,7 @@ def main():
     zipname = a.out / f"cic-coder-carplay-stick-v{a.version}.zip"
 
     with tempfile.TemporaryDirectory() as td:
-        stick = Path(td) / "stick"
+        stick = Path(td).resolve() / "stick"
         cmd = [sys.executable, str(ROOT / "tools" / "make_key.py"),
                "--out", str(stick)]
         if a.arm:
@@ -45,11 +44,21 @@ def main():
         subprocess.run(cmd, check=True)
 
         nfiles = 0
+        allowed = set(PUBLIC_FILES) | {"copie_scr.sh"}
+        if a.arm:
+            allowed.add("CFW/fsprobe_write.marker")
         candidate = Path(td) / zipname.name
-        with zipfile.ZipFile(candidate, "w", zipfile.ZIP_DEFLATED) as z:
-            for p in sorted(stick.rglob("*")):
+        # Fixed metadata and stored bytes avoid filesystem and zlib variation.
+        with zipfile.ZipFile(candidate, "w") as z:
+            for p in sorted(stick.rglob("*"), key=lambda p: p.relative_to(stick).as_posix()):
                 if p.is_file():
-                    z.write(p, p.relative_to(stick).as_posix())
+                    name = p.relative_to(stick).as_posix()
+                    if name not in allowed or p.resolve() != p:
+                        ap.error(f"unexpected release entry: {name}")
+                    entry = zipfile.ZipInfo(name, (1980, 1, 1, 0, 0, 0))
+                    entry.create_system = 3
+                    entry.external_attr = 0o100644 << 16
+                    z.writestr(entry, p.read_bytes())
                     nfiles += 1
         hashes = []
         with zipfile.ZipFile(candidate) as z:
@@ -64,13 +73,13 @@ def main():
         zipname.write_bytes(candidate.read_bytes())
 
     sha = hashlib.sha256(zipname.read_bytes()).hexdigest()
-    (a.out / "SHA256SUMS").write_text(f"{sha}  {zipname.name}\n")
-    (a.out / "build-log.txt").write_text(
+    (a.out / "SHA256SUMS").write_bytes(f"{sha}  {zipname.name}\n".encode("utf-8"))
+    log = (
         f"cic-coder-carplay stick v{a.version}\n"
-        f"built: {datetime.now(timezone.utc).isoformat()}\n"
         f"arm: {'yes (one write attempt)' if a.arm else 'no'}\n"
         f"files: {nfiles}\n"
         f"sha256: {sha}\n" + "".join(hashes))
+    (a.out / "build-log.txt").write_bytes(log.encode("utf-8"))
     print(f"{zipname}  ({sha})")
 
 
