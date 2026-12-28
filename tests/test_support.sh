@@ -8,7 +8,7 @@ log="$work/PRIVATE log"
 tool=${SUPPORT_SHELL:-bash}
 run() {
     local status=0
-    "$tool" key/dx/support.sh "$log" > "$work/out" 2> "$work/err" || status=$?
+    "$tool" key/dx/support.sh "${@:3}" "$log" > "$work/out" 2> "$work/err" || status=$?
     [[ $status == "$1" && ! -s "$work/err" ]] || {
         echo "Unexpected status or diagnostics at line ${BASH_LINENO[0]}" >&2
         exit 1
@@ -44,4 +44,30 @@ run 2 support=unavailable
 printf '1.00 writer rc=0\n' > "$log"
 printf 'x\n%.0s' {1..2048} >> "$log"
 run 2 support=unavailable
+header='=== instmenu cpl'
+l6='build: HmiMain CIC_L6_1107_Release B1107-501-1121A Build 11 - Rev:58135(+LC)  2011/05/20 08:30:08'
+l5='build: HmiMain CIC_L5_1107_Release B1107-501-1121A Build 12 - Rev:58135(+LC)  2011/05/20 08:29:38'
+profile="build: CarPlay's HmiMain profile B1107-501-1121A"
+printf '%s\r\n' "$header" "$l6" "$profile" PRIVATE > "$log"
+run 0 'installer_build=B1107-501-1121A variant=L6-11 coding=unknown' --instmenu
+run 1 support=unknown
+printf '%s\n' "$header" "$l5" >> "$log"
+run 0 'installer_build=B1107-501-1121A variant=L5-12 coding=unknown' --instmenu
+printf '%s\n' "$l6" >> "$log"
+run 1 support=unknown --instmenu
+for sample in "$profile" "$l6 PRIVATE" "${l6/Build 11/Build 12}" ""; do
+    printf '%s\n' "$header" "$l6" "$header" "$sample" >> "$log"
+    run 1 support=unknown --instmenu
+done
+printf '%s\n' "$l6" 'build: HmiMain B1107-501-1123S' >> "$log"
+run 1 support=unknown --instmenu
+short='build: HmiMain B1107-501-1121A'
+printf '%s\n' "$header" "$short" > "$log"
+run 1 support=unknown --instmenu
+printf '%s\n' "$l5" >> "$log"
+run 0 'installer_build=B1107-501-1121A variant=L5-12 coding=unknown' --instmenu
+printf '%s\n' "$header" "$l6" "$short" >> "$log"
+run 0 'installer_build=B1107-501-1121A variant=L6-11 coding=unknown' --instmenu
+printf '%s\n' "$l5" "$short" >> "$log"
+run 1 support=unknown --instmenu
 echo "support tests passed ($tool)"

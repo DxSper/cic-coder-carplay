@@ -1,4 +1,4 @@
-# X1 E84: unknown CIC coding version
+# X1 E84 and X5 E70: unknown CIC coding version
 
 One owner reported `CAFD 015_015_015 NOT IN CATALOG` three times on a
 2009 X1 running v0.3.0. The owner described the unit as factory-installed
@@ -78,6 +78,62 @@ prints only recognized CAFD refusal fields, without paths or free text.
 Review the output before sharing. Missing checks are not inferred. Exit 0
 means a refusal was found, 1 means none was recognized and 2 means the
 input could not be read or the arguments were invalid.
+
+## X5 E70: separate installer reading
+
+The [2011 X5 owner](https://github.com/DxSper/cic-coder-carplay/issues/2)
+reported the same refusal on v0.3.0. Their separate CarPlay installer
+excerpt shows `vNICHT_AKTIV # 0x0` followed by `CIC Unsupported`. The
+word `set` is part of the tool's reply to a read, not evidence of a write.
+The installer message alone is ambiguous: an unavailable reading can
+produce the same message.
+
+To check an existing installer log locally, without reconnecting the stick:
+
+```text
+python -I tools/refusal_report.py --instmenu INSTMENU.TXT
+1. INSTMENU REMOTE_HMI=inactive | coding compatibility=unknown
+```
+
+This mode recognizes `=== instmenu cpl` sessions with a single valid
+`REMOTE_HMI` reply and a matching initial installer status. It prints
+confirmed observations in file order, not the current vehicle state.
+Missing, conflicting or incomplete checks are skipped. Exit 0 means at
+least one observation, 1 means none, and 2 means invalid arguments or
+an unreadable file. It does not pair sessions across logs. Even `active`
+does not validate the CAFD or authorize a write. Share only the summary.
+
+If the same session also contains a recognized `build:` line after the
+support check, the summary distinguishes two fields:
+
+- `build` is the HmiMain name the installer read.
+- `profile` is the CarPlay profile the installer selected. It is not a
+  substitute for the build, even if the names look similar.
+
+For example, `build=unknown | profile=B1107-501-1121A` means that only
+the profile is established. Conflicting names for a field become `unknown`.
+The helper accepts short names and recognized full `CIC_L5` or `CIC_L6`
+release lines. Full names also give a `variant`: for example, `L6-11`
+means L6 Build 11. Both L6 Build 11 and L5 Build 12 have been listed as
+`B1107-501-1121A` with a 2363004-byte DSP image. Neither the short name
+nor the DSP size distinguishes them. The revision and timestamp are omitted.
+
+The seven-line X5 excerpt ends before the build check. In the **existing**
+log, look for `build: HmiMain CIC_` after the support message. Report only
+the L5/L6 designation, B-number and Build number, or say the line is missing.
+No new vehicle run is needed. This identifies the software, not the coding
+layout. Do not select a replacement CAFD based on a matching name.
+
+For an offline check in a QNX shell, the stick's helper also accepts
+`ksh dx/support.sh --instmenu INSTMENU.TXT`. This narrow check recognizes
+only the two 1121A release names above in the last installer session.
+It prints `installer_build=B1107-501-1121A variant=L6-11 coding=unknown`
+or the equivalent `L5-12` result. A matching short `B1107-501-1121A` line
+before or after the full name does not change the result. A short name
+alone, a profile alone, a different build or conflicting full names yield
+`support=unknown`. Unlike the Python report, this
+check does not interpret `REMOTE_HMI`. The launcher never imports an old
+installer log as evidence about the current car.
 
 ## Regression evidence
 

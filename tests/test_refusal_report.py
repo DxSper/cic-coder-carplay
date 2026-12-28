@@ -10,18 +10,92 @@ HEADER = b"56.21 === 0xSper dxmenu v2 cid=300 timeout=180s ===\r\n"
 REFUSED = b"56.48 verdict=0 CAFD 015_015_015 NOT IN CATALOG - no action\r\n"
 SCREEN = b"63.50 refusal display=0 elapsed=7.09s\r\n"
 CHECK = b"63.65 caf_check=stable hmi_mirror=match\n"
+INSTALLER = b"=== instmenu cpl\r\n"
+INACTIVE = b"support: codingtool: codingtool set  gHMI fREMOTE_HMI vNICHT_AKTIV # 0x0\r\n"
+ACTIVE = b"support: codingtool: codingtool set gHMI fREMOTE_HMI vAKTIV # 0x1\n"
+UNSUPPORTED = b"support: CIC Unsupported\r\n"
+SUPPORTED = b"support: CIC Supported\n"
 
 
 class ReportTest(unittest.TestCase):
-    def run_log(self, data: bytes | None) -> subprocess.CompletedProcess[str]:
+    def run_log(self, data: bytes | None, *options: str) -> subprocess.CompletedProcess[str]:
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "PRIVATE_INPUT.txt"
             if data is not None:
                 path.write_bytes(data)
-            result = subprocess.run([sys.executable, "-I", "-B", str(CLI), str(path)],
+            result = subprocess.run([sys.executable, "-I", "-B", str(CLI), *options, str(path)],
                                     capture_output=True, text=True, timeout=10)
             self.assertNotIn("PRIVATE", result.stdout + result.stderr)
             return result
+
+    def test_installer_sessions_are_not_coding_verdicts(self) -> None:
+        log = (INSTALLER + b"display 1280x480\r\nPRIVATE\xff\n" + INACTIVE + UNSUPPORTED
+               + INSTALLER + ACTIVE + SUPPORTED)
+        result = self.run_log(log, "--instmenu")
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual(result.stdout.splitlines(), [
+            "1. INSTMENU REMOTE_HMI=inactive | coding compatibility=unknown",
+            "2. INSTMENU REMOTE_HMI=active | coding compatibility=unknown",
+        ])
+        self.assertEqual(self.run_log(log).returncode, 1)
+
+    def test_installer_keeps_build_and_profile_separate(self) -> None:
+        start = INSTALLER + INACTIVE + UNSUPPORTED
+        build = b"build: HmiMain B1107-501-1123S\n"
+        profile = b"build: CarPlay's HmiMain profile B1107-501-1121A\r\n"
+        result = self.run_log(start + build + profile + start + profile + start + build,
+                              "--instmenu")
+        self.assertEqual(result.returncode, 0)
+        first, second, third = result.stdout.splitlines()
+        self.assertIn("build=B1107-501-1123S | profile=B1107-501-1121A", first)
+        self.assertIn("build=unknown | profile=B1107-501-1121A", second)
+        self.assertIn("build=B1107-501-1123S | profile=unknown", third)
+        self.assertEqual(result.stdout.count("coding compatibility=unknown"), 3)
+
+    def test_installer_does_not_export_ambiguous_or_unrelated_identifiers(self) -> None:
+        start = INSTALLER + ACTIVE + SUPPORTED
+        build = b"build: HmiMain B1107-501-1123S\n"
+        log = (start + build + build.replace(b"1123S", b"1121A")
+               + b"build: CarPlay's HmiMain profile B1107-501-1121A PRIVATE\n"
+               + b"=== instmenu aa\n" + build + start + b"build: HmiMain PRIVATE\n")
+        result = self.run_log(log, "--instmenu")
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual(len(result.stdout.splitlines()), 2)
+        self.assertNotIn("B1107", result.stdout)
+        self.assertNotIn("PRIVATE", result.stdout + result.stderr)
+
+    def test_full_installer_names_distinguish_same_profile(self) -> None:
+        start = INSTALLER + INACTIVE + UNSUPPORTED
+        prefix = b"build: HmiMain CIC_L6_1107_Release B1107-501-1121A Build 11"
+        l6 = prefix + b" - Rev:58135(+LC)  2011/05/20 08:30:08\r\n"
+        l5 = l6.replace(b"L6", b"L5").replace(b"Build 11", b"Build 12")
+        profile = b"build: CarPlay's HmiMain profile B1107-501-1121A\n"
+        log = (start + l6 + profile + start + l5 + profile + start + l6 + l5
+               + start + prefix + b" PRIVATE\n")
+        result = self.run_log(log, "--instmenu")
+        self.assertEqual(result.returncode, 0)
+        first, second, conflict, invalid = result.stdout.splitlines()
+        self.assertIn("build=B1107-501-1121A | profile=B1107-501-1121A | variant=L6-11", first)
+        self.assertIn("variant=L5-12", second)
+        self.assertIn("variant=unknown", conflict)
+        self.assertNotIn("variant=", invalid)
+        self.assertNotIn("PRIVATE", result.stdout)
+        self.assertNotIn("58135", result.stdout)
+
+    def test_installer_needs_one_consistent_read_per_session(self) -> None:
+        for sample in (
+            UNSUPPORTED, INACTIVE + INSTALLER + UNSUPPORTED,
+            INACTIVE + ACTIVE + SUPPORTED, INACTIVE + INACTIVE + UNSUPPORTED,
+            INACTIVE + b"support: codingtool exit 1\n" + UNSUPPORTED,
+            INACTIVE.replace(b"0x0", b"0x1") + UNSUPPORTED,
+            INACTIVE.rstrip() + b" PRIVATE\n" + UNSUPPORTED,
+            INACTIVE + SUPPORTED, ACTIVE + UNSUPPORTED, INACTIVE,
+        ):
+            with self.subTest(sample=sample):
+                result = self.run_log(INSTALLER + sample, "--instmenu")
+                self.assertEqual(result.returncode, 1)
+                self.assertNotIn("REMOTE_HMI=", result.stdout)
+        self.assertEqual(self.run_log(None, "--instmenu").returncode, 2)
 
     def test_old_and_new_logs(self) -> None:
         result = self.run_log((HEADER + REFUSED + SCREEN) * 3 + CHECK)

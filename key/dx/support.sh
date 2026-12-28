@@ -12,6 +12,12 @@ unavailable() {
     exit 2
 }
 
+installer=0
+if [ "${1-}" = --instmenu ]; then
+    [ "$#" -eq 2 ] || unavailable
+    installer=1
+    shift
+fi
 [ "$#" -le 1 ] || unavailable
 log=${1-DXMENU.TXT}
 case "$log" in -*) log=./$log ;; esac
@@ -21,6 +27,41 @@ unset BLOCK_SIZE BLOCKSIZE LS_BLOCK_SIZE
 size=$(ls -ln "$log" | { read -r mode links uid gid bytes rest && echo "$bytes"; })
 case "$size" in ''|*[!0-9]*|??????*) unavailable ;; esac
 [ "$size" -le 65536 ] || unavailable
+
+# Explicit offline input only. Never infer the connected car from an old log.
+if [ "$installer" = 1 ]; then
+    cr=$(printf '\r' || print '\r') || unavailable
+    session=0 variant= lines=0
+    while IFS= read -r line || [ -n "$line" ]; do
+        lines=$((lines + 1))
+        [ "$lines" -le 2048 ] || unavailable
+        line=${line%"$cr"}
+        case "$line" in
+            '=== instmenu cpl') session=1; variant=; continue ;;
+            '==='*) session=0; variant=; continue ;;
+        esac
+        [ "$session" = 1 ] || continue
+        case "$line" in
+            'build: HmiMain CIC_L6_1107_Release B1107-501-1121A Build 11'|\
+            'build: HmiMain CIC_L6_1107_Release B1107-501-1121A Build 11 - Rev:58135(+LC)  2011/05/20 08:30:08')
+                found=L6-11 ;;
+            'build: HmiMain CIC_L5_1107_Release B1107-501-1121A Build 12'|\
+            'build: HmiMain CIC_L5_1107_Release B1107-501-1121A Build 12 - Rev:58135(+LC)  2011/05/20 08:29:38')
+                found=L5-12 ;;
+            # Both variants share this ID. It neither selects nor cancels one.
+            'build: HmiMain B1107-501-1121A') continue ;;
+            'build: HmiMain '*) variant=unknown; continue ;;
+            *) continue ;;
+        esac
+        if [ -z "$variant" ]; then variant=$found
+        elif [ "$variant" != "$found" ]; then variant=unknown
+        fi
+    done < "$log"
+    case "$variant" in
+        L6-11|L5-12) echo "installer_build=B1107-501-1121A variant=$variant coding=unknown"; exit 0 ;;
+        *) echo 'support=unknown'; exit 1 ;;
+    esac
+fi
 
 reset_session() {
     cafd=unknown

@@ -86,8 +86,17 @@ layout. Don't buy an adapter or try another car's settings for this error.
 **Already have `DXMENU.TXT`?** No need to reconnect to the car. From the
 source checkout, optionally run `python -I tools/refusal_report.py DXMENU.TXT`
 with the path to your existing log. Review the short output before sharing.
-The [E84 diagnostic guide](docs/E84-DIAGNOSTIC.md) explains what each
-result means. This helper is not needed to use the stick.
+
+**X5 E70: why does the CarPlay installer say `CIC Unsupported` too?**
+The [2011 X5 report](https://github.com/DxSper/cic-coder-carplay/issues/2)
+shows two different checks. The coder did not recognize `015_015_015`.
+The separate installer read `REMOTE_HMI` as inactive. That reading does
+not identify the coding layout or prove a hardware incompatibility.
+
+If you already have the installer's `INSTMENU.TXT`, run
+`python -I tools/refusal_report.py --instmenu INSTMENU.TXT` separately.
+The [X1 and X5 diagnostic guide](docs/E84-DIAGNOSTIC.md) explains both
+reports. Neither helper is required to use the stick.
 
 <details>
 <summary>Why don't I see Android Auto or Install Both?</summary>
