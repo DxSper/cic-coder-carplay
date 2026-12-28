@@ -142,7 +142,25 @@ alone, a profile alone, a different build or conflicting full names yield
 check does not interpret `REMOTE_HMI`. The launcher never imports an old
 installer log as evidence about the current car.
 
-## Optional on-unit reading (source builds only, not v0.3.1)
+## Diagnostic-only stick (development build)
+
+To collect the six named states without shipping a writer, build a **separate**
+archive from the source checkout:
+
+```text
+python -I tools/make_release.py --diagnostic --version 0.1.0-dev --out dist/native-read
+```
+
+Extract `cic-native-read-v0.1.0-dev.zip` at the root of an **empty FAT32**
+stick. Do not mix it with an installer. It contains only `copie_scr.sh`
+and `dx/native-read.sh`. No menu is expected. On a parked car with CIC
+running, insert the stick and wait for USB activity to stop before removal.
+Check `DXNATIVE.TXT` locally. Each run replaces that report. A missing,
+incomplete or unavailable result is inconclusive. The probe does not check
+the vehicle model, read a VIN, test persistence or authorize coding.
+Physical USB startup on E70/E84 is not verified.
+
+## Optional on-unit reading with the coder (source builds only, not v0.3.1)
 
 On a stick built from this revision, an empty `NATIVE.ON` file at the
 USB root opts in to six named reads **only after** the menu closes with

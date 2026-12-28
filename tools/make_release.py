@@ -26,14 +26,18 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--version", required=True)
     ap.add_argument("--out", type=Path, required=True)
-    ap.add_argument("--arm", action="store_true")
+    mode = ap.add_mutually_exclusive_group()
+    mode.add_argument("--arm", action="store_true")
+    mode.add_argument("--diagnostic", action="store_true", help="native HMI reader only")
     a = ap.parse_args()
 
-    for name in USB_BINARIES:
+    binaries = () if a.diagnostic else USB_BINARIES
+    for name in binaries:
         if not (ROOT / "out" / Path(name).name).is_file():
             ap.error("release requires a complete SH4 build in out/")
     a.out.mkdir(parents=True, exist_ok=True)
-    zipname = a.out / f"cic-coder-carplay-stick-v{a.version}.zip"
+    product = "cic-native-read" if a.diagnostic else "cic-coder-carplay-stick"
+    zipname = a.out / f"{product}-v{a.version}.zip"
 
     with tempfile.TemporaryDirectory() as td:
         stick = Path(td).resolve() / "stick"
@@ -41,10 +45,14 @@ def main():
                "--out", str(stick)]
         if a.arm:
             cmd.append("--arm")
+        if a.diagnostic:
+            cmd.append("--diagnostic")
         subprocess.run(cmd, check=True)
 
         nfiles = 0
         allowed = set(PUBLIC_FILES) | {"copie_scr.sh"}
+        if a.diagnostic:
+            allowed = {"copie_scr.sh", "dx/native-read.sh"}
         if a.arm:
             allowed.add("CFW/fsprobe_write.marker")
         candidate = Path(td) / zipname.name
@@ -65,7 +73,11 @@ def main():
             bad = z.testzip()
             if bad is not None:
                 ap.error(f"bad archive entry: {bad}")
-            for name in USB_BINARIES:
+            if a.diagnostic and (set(z.namelist()) != allowed or any(
+                    not z.read(name) or z.read(name) != (stick / name).read_bytes()
+                    for name in allowed)):
+                ap.error("incomplete or inconsistent diagnostic package")
+            for name in binaries:
                 payload = z.read(name)
                 if payload != (ROOT / "out" / Path(name).name).read_bytes():
                     ap.error(f"archive/build mismatch: {name}")
@@ -75,7 +87,7 @@ def main():
     sha = hashlib.sha256(zipname.read_bytes()).hexdigest()
     (a.out / "SHA256SUMS").write_bytes(f"{sha}  {zipname.name}\n".encode("utf-8"))
     log = (
-        f"cic-coder-carplay stick v{a.version}\n"
+        f"{'CIC native read only' if a.diagnostic else 'cic-coder-carplay stick'} v{a.version}\n"
         f"arm: {'yes (one write attempt)' if a.arm else 'no'}\n"
         f"files: {nfiles}\n"
         f"sha256: {sha}\n" + "".join(hashes))

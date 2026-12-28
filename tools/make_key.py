@@ -7,6 +7,7 @@
           from outside this checkout. Never distribute the resulting folder.
 --out     new or empty folder; copy its content to the root of the FAT32 stick
 --arm     adds CFW/fsprobe_write.marker: ONE write attempt. Without it nothing can be coded.
+--diagnostic  only the read-only HMI probe, without binaries or identity
 """
 import argparse
 import sys
@@ -94,9 +95,22 @@ def main():
     ap.add_argument("--mfi", type=Path)
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--arm", action="store_true")
+    ap.add_argument("--diagnostic", action="store_true")
     a = ap.parse_args()
     if a.out.exists() and (not a.out.is_dir() or any(a.out.iterdir())):
         ap.error("--out must be a new or empty folder")
+
+    if a.diagnostic:
+        if a.arm or a.mfi is not None:
+            ap.error("--diagnostic cannot be combined with --arm or --mfi")
+        launcher = checked_path(ROOT, "src/native_read.src.sh", ap).read_bytes()
+        reader = checked_path(ROOT, "key/dx/support.sh", ap).read_bytes()
+        if not launcher or not reader:
+            ap.error("empty diagnostic input")
+        (a.out / "dx").mkdir(parents=True)
+        (a.out / "dx/native-read.sh").write_bytes(reader)
+        (a.out / "copie_scr.sh").write_bytes(transform(launcher))
+        return
 
     # A clean checkout can use the template. Never mix a partial local build
     # or stale template with the other executable.

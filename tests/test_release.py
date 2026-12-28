@@ -72,6 +72,23 @@ class ReleaseTests(unittest.TestCase):
                 self.assertEqual(info.date_time, (1980, 1, 1, 0, 0, 0))
                 self.assertEqual(info.external_attr >> 16, 0o100644)
 
+    def test_diagnostic_cannot_ship_install_or_coding_payloads(self):
+        write(self.repo / "src/native_read.src.sh", b"reader launcher")
+        normal = contents(self.build("key", "standard"))["copie_scr.sh"]
+        write(self.repo / "out/dxmenu", b"not a usable menu build")
+        self.build("key", "mix", "--diagnostic", "--mfi", self.base, success=False)
+        for tool in ("key", "release"):
+            self.build(tool, "bad-" + tool, "--diagnostic", "--arm", success=False)
+        out = self.build("release", "probe", "--diagnostic")
+        with zipfile.ZipFile(out / "cic-native-read-v1.2.3.zip") as z:
+            self.assertEqual(z.namelist(), ["copie_scr.sh", "dx/native-read.sh"])
+            self.assertEqual(z.read("dx/native-read.sh"), b"offline support")
+            self.assertNotEqual(z.read("copie_scr.sh"), normal)
+            self.assertEqual(z.read("copie_scr.sh"),
+                             contents(self.build("key", "probe-files", "--diagnostic"))["copie_scr.sh"])
+        write(self.key / "dx/support.sh", b"")
+        self.build("release", "missing-reader", "--diagnostic", success=False)
+
     def test_local_only(self):
         local = self.base / "local"
         self.build("key", "missing", "--mfi", local, success=False)
