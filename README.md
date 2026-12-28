@@ -52,6 +52,12 @@ Keep the USB connected until installation and any restart finish. Open **CD/Mult
 
 The [catalogue](src/catalog.h) lists **74 CAFD versions**, not 74 tested cars.
 The [36 other F9 versions reviewed](docs/F9-REVIEW.md) remain unsupported.
+Browse [individual reports and bench results](docs/compatibility-reports.csv)
+by vehicle, build, CAFD and stick version. `community` means an unverified
+owner report; `host` and `qnx` are simulations. `unknown` is not a match.
+The F11 report does not establish whether coding was already enabled.
+Only a separate post-cycle check can confirm persistence. The menu never
+uses reports to authorize coding.
 The menu checks coding compatibility separately from iDrive input. In v0.3.1 it
 can detect the knob without a fixed firmware profile. If it finds conflicting
 controls it refuses to guess. Lost input clears pending gestures and resets
