@@ -23,3 +23,15 @@ Seven existing eight-step runs were structurally complete: 100 cycles,
 1,000 cycles, 500 calls or 12 hours idle. A separate nine-step run recorded
 a boot retry and a failed seventh mount despite a final `END ok`. That
 run is excluded from successful comparisons, not discarded.
+
+## Audio capture checks
+
+Run `python -I tools/audio_qa.py --synthetic` to check the measurement
+pipeline. The generated mono 16 kHz fixture has a 20 ms primary delay
+and a second copy 60 ms later. No phone or microphone is involved.
+
+For a private measurement, use `python -I tools/audio_qa.py ref.wav capture.wav`
+with synchronized mono 16-bit PCM recordings at the same sample rate.
+Use a broadband reference and leave a tail for delayed sound. The result
+reports relative delay, gain, clipping and echo. It cannot verify the
+phone's negotiated sample rate or certify in-car audio quality.

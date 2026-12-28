@@ -13,6 +13,7 @@ bash tests/test_support.sh
 "${PYTHON:-python}" -I -B tests/test_stick_assistant.py
 "${PYTHON:-python}" -I -B tests/test_endurance.py
 "${PYTHON:-python}" -I -B tests/test_backup_inventory.py
+"${PYTHON:-python}" -I -B tests/test_audio_qa.py
 "${PYTHON:-python}" -I -B tests/test_hmi_evidence.py
 "${PYTHON:-python}" -I -B tests/test_refusal_report.py
 GCC=${GCC:-gcc}
