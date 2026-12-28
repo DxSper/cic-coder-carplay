@@ -32,6 +32,26 @@ The series mapping is not a per-vehicle CAFD assignment. The missing
 coverage explains why these data sets cannot resolve the case, not why
 the unit returned that value.
 
+## Connection or coding layout?
+
+A community report describes USB Ethernet configuration in an F13 firmware
+dump. The author reported no physical adapter test. This is not evidence
+that a 2009 E84 loads the same driver, or that its coding layout matches
+the F13. The stick does not use a network connection to read the identifier.
+
+The external `bmw-cic-emulator` file `emulator/cic/coding.py` references
+`params-f9-006-008-004.json` and `params-codingtool.json` in its model
+loader. A model filename is not a measurement of this X1's `CAF_ID`.
+Do not substitute `006_008_004` for `015_015_015` or add an alias.
+
+| What the existing log shows | What to do next |
+|---|---|
+| `NOT IN CATALOG`, no second read | Share the short report and stick version. Older releases do not record a second read. |
+| `caf_check=changed` or `unavailable` | Report the read discrepancy. Neither reading authorizes coding. |
+| `hmi_mirror=different` or `unavailable` | Mention the mirror result separately. Do not restore a backup from another CIC. |
+| `stable` and `match` | Include the software build if already known. The unknown layout still needs independent evidence. |
+| No recognized refusal | The helper found no matching record. This is not a pass. Describe the screen rather than guessing a CAFD. |
+
 ## New diagnostic (not in v0.3.1)
 
 After returning the display, the menu reopens CAF_ID once and compares

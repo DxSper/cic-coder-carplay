@@ -72,6 +72,16 @@ with no writer or installer calls. Only v0.3.0 was reported on this car.
 We don't yet know why the unit returned this value. This is not a verdict
 on all E84s or all E-Series cars.
 
+**Would a USB-to-Ethernet adapter fix this?** No. The stick already read
+the identifier. Changing the connection does not add a missing coding
+layout. Don't buy an adapter or try another car's settings for this error.
+
+**Already have `DXMENU.TXT`?** No need to reconnect to the car. From the
+source checkout, optionally run `python -I tools/refusal_report.py DXMENU.TXT`
+with the path to your existing log. Review the short output before sharing.
+The [E84 diagnostic guide](docs/E84-DIAGNOSTIC.md) explains what each
+result means. This helper is not needed to use the stick.
+
 <details>
 <summary>Why don't I see Android Auto or Install Both?</summary>
 
@@ -83,7 +93,7 @@ These options require a compatible Android Auto runtime already on the CIC. **IN
 
 - **SEARCHING KNOB** or **TIMEOUT**: let the menu close. Don't try a write to test the knob.
 - **KNOB TEST - READ ONLY**: only **CANCEL** is available. Report whether turning and pressing worked.
-- **NOT SUPPORTED** or **CAFD … NOT IN CATALOG**: the menu closes automatically without coding. Do not retry. Include the exact `verdict=` line from `DXMENU.TXT` in your report.
+- **NOT SUPPORTED** or **CAFD … NOT IN CATALOG**: the menu closes automatically without coding. Do not retry. For a missing CAFD, share the [short report](#x1-e84-what-the-refusal-means) or the redacted lines below.
 - **Red KEEP IGNITION ON**: leave power and USB connected. Follow the recovery prompt and check the result.
 
 [Report a problem](https://github.com/DxSper/cic-coder-carplay/issues/new?template=test-report.yml)
