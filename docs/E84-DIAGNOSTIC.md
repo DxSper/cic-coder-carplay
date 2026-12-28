@@ -142,6 +142,28 @@ alone, a profile alone, a different build or conflicting full names yield
 check does not interpret `REMOTE_HMI`. The launcher never imports an old
 installer log as evidence about the current car.
 
+## Optional on-unit reading (source builds only, not v0.3.1)
+
+On a stick built from this revision, an empty `NATIVE.ON` file at the
+USB root opts in to six named reads **only after** the menu closes with
+the `015_015_015` refusal. This is not a general diagnostic-only switch:
+it does not disable normal menu options on a supported car. Do not select
+an install or coding action to obtain a report.
+
+The launcher appends one `native_hmi` line to `DXSUPPORT.TXT` if the
+native reader is present. It queries `REMOTE_HMI`, `A4A`, `TERMINAL_UI`,
+`A4A_REMOTE_APPS`, `CONNECTED_DRIVE` and `SVS` by name. `unknown` is not
+`inactive`. A missing line is not evidence that the features are absent.
+The output of `get` looks like a command; it is never executed. Only the
+fixed field names and recognized states are exported. No reading changes
+the refusal, starts the writer or proves the location of a bit on the car.
+
+On the reference QNX guest, `list` returned success even for a nonexistent
+field, while `get` returned 2. With a synthetic `015_015_015` header, the
+six native reads tracked four simulated HMI states (all inactive, all
+active, REMOTE_HMI restricted with the rest active, all inactive again).
+This exercises the guest dictionary, not software from either owner.
+
 ## Regression evidence
 
 `sh tools/bench/sim/run_menu.sh src/dxmenu.c 20000` tests the real menu

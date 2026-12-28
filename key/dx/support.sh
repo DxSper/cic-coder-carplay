@@ -1,5 +1,5 @@
 #!/bin/ksh
-# Offline only. Run ksh dx/support.sh [DXMENU.TXT] on a stationary copy.
+# Offline by default. Only --native-hmi queries the local CIC (read only).
 # stdout only. 0 = observations, 1 = none, 2 = unavailable or over limit.
 # Observations are log records, never proof of compatibility or persistence.
 LC_ALL=C
@@ -11,6 +11,30 @@ unavailable() {
     echo 'support=unavailable'
     exit 2
 }
+
+if [ "${1-}" = --native-hmi ]; then
+    [ "$#" -eq 1 ] || unavailable
+    tool=/mnt/EFS_RO/opt/bin/codingtool
+    [ -x "$tool" ] || unavailable
+    report='native_hmi'
+    for field in REMOTE_HMI A4A TERMINAL_UI A4A_REMOTE_APPS CONNECTED_DRIVE SVS; do
+        state=unknown
+        # A successful "get" prints a set command. Never execute that text.
+        if reply=$("$tool" get gHMI "f$field"); then
+            reply=${reply% }
+            prefix="codingtool set  gHMI f$field "
+            case "$reply" in
+                "${prefix}vAKTIV # 0x1") state=active ;;
+                "${prefix}vNICHT_AKTIV # 0x0") state=inactive ;;
+                "${prefix}vRESTRICTED # 0x2")
+                    [ "$field" = REMOTE_HMI ] && state=restricted ;;
+            esac
+        fi
+        report="$report $field=$state"
+    done
+    echo "$report coding=unknown"
+    exit 0
+fi
 
 installer=0
 if [ "${1-}" = --instmenu ]; then

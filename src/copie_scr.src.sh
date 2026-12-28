@@ -94,8 +94,17 @@ if cp "$USB/dx/dxmenu" "$M" 2>>"$LOG" && chmod 755 "$M" 2>>"$LOG"; then
   done
   echo "menu termine rc=$rc essais=$n" >> "$LOG" 2>&1
   if [ "$fresh_log" = 1 ] && [ -s /tmp/DXMENU.LOG ]; then
-    summary=$(ksh "$USB/dx/support.sh" /tmp/DXMENU.LOG 2>/dev/null) &&
+    if summary=$(ksh "$USB/dx/support.sh" /tmp/DXMENU.LOG 2>/dev/null); then
       echo "$summary" > "$USB/DXSUPPORT.TXT" 2>/dev/null
+      # Explicit opt-in, after the menu has closed. Never alter its exit code.
+      case "$rc:$summary" in
+        '0:unknown_cafd=015_015_015 '*)
+          if [ -f "$USB/NATIVE.ON" ] &&
+             native=$(ksh "$USB/dx/support.sh" --native-hmi 2>/dev/null); then
+            echo "$native" >> "$USB/DXSUPPORT.TXT" 2>/dev/null
+          fi ;;
+      esac
+    fi
   fi
 else
   echo "COPIE du menu impossible, rien lance" >> "$LOG" 2>&1

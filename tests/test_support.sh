@@ -70,4 +70,27 @@ printf '%s\n' "$header" "$l6" "$short" >> "$log"
 run 0 'installer_build=B1107-501-1121A variant=L6-11 coding=unknown' --instmenu
 printf '%s\n' "$l5" "$short" >> "$log"
 run 1 support=unknown --instmenu
+# Redirect only the fixed executable path in a temporary copy. Check that
+# the native tool never receives anything except the six named reads.
+sed 's|^    tool=/mnt/EFS_RO/opt/bin/codingtool$|    tool=./codingtool|' key/dx/support.sh > "$work/probe.sh"
+(
+    cd "$work"
+    cat > codingtool <<'EOF'
+#!/bin/sh
+echo "$*" >> calls
+case "$3" in
+    fREMOTE_HMI) echo "codingtool set  gHMI $3 vRESTRICTED # 0x2 " ;;
+    fA4A) echo "codingtool set  gHMI $3 vAKTIV # 0x1" ;;
+    fTERMINAL_UI) echo "codingtool set  gHMI $3 vNICHT_AKTIV # 0x0 " ;;
+    fA4A_REMOTE_APPS) echo "codingtool set  gHMI $3 vAKTIV # 0x1"; exit 2 ;;
+    fCONNECTED_DRIVE) echo "codingtool set  gHMI fSVS vAKTIV # 0x1" ;;
+    fSVS) echo "codingtool set  gHMI $3 vAKTIV # 0x1 PRIVATE" ;;
+esac
+EOF
+    chmod +x codingtool
+    "$tool" probe.sh --native-hmi > result
+    echo 'native_hmi REMOTE_HMI=restricted A4A=active TERMINAL_UI=inactive A4A_REMOTE_APPS=unknown CONNECTED_DRIVE=unknown SVS=unknown coding=unknown' > expected
+    tr -d '\r' < result | diff -u expected -
+    printf 'get gHMI f%s\n' REMOTE_HMI A4A TERMINAL_UI A4A_REMOTE_APPS CONNECTED_DRIVE SVS | diff -u - calls
+)
 echo "support tests passed ($tool)"

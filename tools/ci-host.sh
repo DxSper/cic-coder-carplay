@@ -6,6 +6,8 @@ cd "$(dirname "$0")/.."
 bash tests/test_cpl_switches.sh
 bash tests/test_plugin_flash.sh
 bash tests/test_hud_layout.sh
+bash tests/test_support.sh
+"${PYTHON:-python}" -I -B tests/test_compat_matrix.py
 "${PYTHON:-python}" -I -B tests/test_refusal_report.py
 GCC=${GCC:-gcc}
 T=$(mktemp -d)
