@@ -51,12 +51,27 @@ export CIC_DEFER_REBOOT=0
 hud_ready() {
   [ -s "$USB/HUD/hudview.on" ] && [ -s "$USB/HUD/arrows.on" ] || return 1
   [ -f "$USB/CPL/libcicplay.so" ] || return 1
-  # CIC ksh has ls but no wc or stat. Only accept the known beta layout.
+  # CIC ksh has ls but no wc or stat. This is a layout check, not integrity.
   set -- $(ls -ln "$USB/CPL/libcicplay.so" 2>/dev/null)
-  [ "${5:-}" = 2552364 ] && [ "$(cat "$USB/HUD/hudview.on")" = "8 7 8 160" ]
+  case "${5:-}" in
+    2552364) [ "$(cat "$USB/HUD/hudview.on")" = "8 7 8 160" ] ;;
+    2588188)
+      # Only the offline harness opts in. A normal insertion must not
+      # advertise this unvalidated build, even with both switches present.
+      [ "${CIC_BENCH_HUD:-0}" = 1 ] &&
+        [ "$(cat "$USB/HUD/hudview.on")" = 0 ] &&
+        [ "$(cat "$USB/HUD/arrows.on")" = 1 ] ;;
+    *) return 1 ;;
+  esac
 }
 DXMENU_HUD=0
 if hud_ready; then DXMENU_HUD=1; fi
+if [ "${CIC_BENCH_HUD:-0}" = 1 ]; then
+  # Probe only: never launch a menu, installer or writer from this check.
+  echo "HUD bench: detected=$DXMENU_HUD" >> "$LOG"
+  [ "$DXMENU_HUD" = 1 ] || exit 1
+  exit 0
+fi
 export DXMENU_HUD
 
 M=/tmp/dxmenu
