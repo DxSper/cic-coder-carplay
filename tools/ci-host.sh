@@ -3,6 +3,9 @@
 # Usage: bash tools/ci-host.sh
 set -e
 cd "$(dirname "$0")/.."
+bash tests/test_cpl_switches.sh
+bash tests/test_hud_layout.sh
+"${PYTHON:-python}" -I -B tests/test_refusal_report.py
 GCC=${GCC:-gcc}
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
