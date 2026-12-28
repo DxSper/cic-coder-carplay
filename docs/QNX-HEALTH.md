@@ -54,5 +54,29 @@ These checks do not establish DSP utilization, real USB electrical behavior,
 flash wear, fan response or cabin-temperature limits. Those require physical
 measurements, not a VM estimate.
 
+## Optional ASIX adapter: guest observation, 2026-12-28
+
+The coding stick does not require Ethernet. This separate VMCIC test used
+an emulated adapter, not an adapter plugged into an E84. The guest booted
+without it. The test did not run the coding menu or a writer.
+
+| Phase | Guest observation | HmiMain |
+|---|---|---|
+| Before insertion | No `en0` entry under `/dev/io-net` | Running |
+| Adapter attached | `en0` appeared; `nicinfo` reported an ASIX controller and 100 Mb/s full duplex | Same PID |
+| Adapter removed | `en0` disappeared | Same PID |
+
+The reported link rate is not a throughput measurement. The guest lacked
+the `usb` utility, so this trace does not establish a physical adapter's
+USB ID. No claim is made about other firmware, physical adapters, or which
+CAFD a vehicle supports.
+
+For a repeat on an isolated bench, capture `ls /dev/io-net` and
+`pidin -p HmiMain times` at all three stages, plus `nicinfo` while attached.
+Check the supervisor log for HmiMain termination immediately afterwards.
+In a separate process-loss control, the supervisor logged termination and
+did not restart HmiMain during the 45-second observation. A missing log
+entry alone cannot rule out a hang or a rotated log. Keep addresses private.
+
 Reference: QNX Neutrino 6.3.2 Utilities Reference, `pidin`, `df` and
 `sloginfo`; Library Reference, `write` and `fsync`.
