@@ -79,6 +79,11 @@ rc=none
 rm -f "$M" 2>/dev/null
 trap 'rm -f "$M" 2>/dev/null' EXIT
 if cp "$USB/dx/dxmenu" "$M" 2>>"$LOG" && chmod 755 "$M" 2>>"$LOG"; then
+  # Never summarize an earlier insertion. Keep support output optional.
+  fresh_log=0
+  if [ -s "$USB/dx/support.sh" ] && rm -f /tmp/DXMENU.LOG "$USB/DXSUPPORT.TXT" 2>/dev/null; then
+    fresh_log=1
+  fi
   # rc=1 : affichage pas encore pret (CIC en cours de demarrage) -> nouvel essai
   n=0
   while [ $n -lt 12 ]; do
@@ -88,6 +93,10 @@ if cp "$USB/dx/dxmenu" "$M" 2>>"$LOG" && chmod 755 "$M" 2>>"$LOG"; then
     n=$((n+1)); sleep 5
   done
   echo "menu termine rc=$rc essais=$n" >> "$LOG" 2>&1
+  if [ "$fresh_log" = 1 ] && [ -s /tmp/DXMENU.LOG ]; then
+    summary=$(ksh "$USB/dx/support.sh" /tmp/DXMENU.LOG 2>/dev/null) &&
+      echo "$summary" > "$USB/DXSUPPORT.TXT" 2>/dev/null
+  fi
 else
   echo "COPIE du menu impossible, rien lance" >> "$LOG" 2>&1
 fi
