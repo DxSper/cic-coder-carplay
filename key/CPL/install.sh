@@ -249,6 +249,68 @@ cpl_icons() {
     fi
 }
 
+# Upper bounds in KiB. No credit for deleting the old files: an atomic
+# replacement needs both copies until the final rename.
+cpl_add_files() {
+    for SPACE_FILE in "$@"; do
+        [ -f "$SPACE_FILE" ] || continue
+        SPACE_ROW=$(ls -ln "$SPACE_FILE" 2>/dev/null) || return 1
+        set -- $SPACE_ROW
+        case "${5:-}" in ''|*[!0-9]*|??????????*) return 1 ;; esac
+        SPACE_NEED=$((SPACE_NEED + ($5 + 1023) / 1024 + SPACE_PAD))
+        [ "$SPACE_NEED" -gt 0 ] || return 1
+    done
+}
+
+cpl_check_volume() {
+    SPACE_ROW=$(df -k "$2" 2>/dev/null) || { echo "CPL_SPACE_UNKNOWN $1"; return 1; }
+    if [ "$1" = FLASH ] && [ -z "$SPACE_ROW" ]; then
+        echo "CPL_SPACE_FLASH_UNMEASURED need_kib=$SPACE_NEED staging_required"
+        return 0
+    fi
+    set -- "$1" $SPACE_ROW
+    # QNX df can return success with an empty result or an error string.
+    case "${5:-}" in ''|*[!0-9]*|??????????*) echo "CPL_SPACE_UNKNOWN $1"; return 1 ;; esac
+    case "${6:-}" in [0-9]%|[0-9][0-9]%|100%) ;; *) echo "CPL_SPACE_UNKNOWN $1"; return 1 ;; esac
+    [ "$#" = 7 ] || { echo "CPL_SPACE_UNKNOWN $1"; return 1; }
+    echo "CPL_SPACE_CHECK $1 need_kib=$SPACE_NEED free_kib=$5"
+    if [ "$5" -lt "$SPACE_NEED" ]; then
+        echo "CPL_SPACE_LOW $1"
+        return 1
+    fi
+}
+
+cpl_space() {
+    # 3 MiB for the generated DSP image, 1 MiB for directories and margin.
+    # Count every shipped DSP variant, even though only one is selected.
+    SPACE_NEED=4096
+    SPACE_PAD=4
+    cpl_add_files "$CPAY"/* "$CPAY"/fw/* "$USB"/ICONS/* "$USB"/MFI/* \
+        "$USB"/CPLSET/* "$USB"/HUD/* "$CDIR/arrows.on" "$CDIR/hudview.on" ||
+        { echo "CPL_SPACE_UNKNOWN HDD_FILES"; return 1; }
+    cpl_check_volume HDD "${CDIR%/*}" || return 1
+    # Existing logs and crash reports are copied out before the install.
+    # Reserve room for reports and FAT cluster rounding as well.
+    SPACE_NEED=1024
+    SPACE_PAD=64
+    cpl_add_files "$CDIR"/logs/* /mnt/hbdebug/core/* ||
+        { echo "CPL_SPACE_UNKNOWN USB_FILES"; return 1; }
+    cpl_check_volume USB "$USB" || return 1
+    SPACE_NEED=4
+    SPACE_PAD=1
+    for SPACE_EXT in so xml manifest; do
+        "$V" verify "$CTARGET/CPPlugin.$SPACE_EXT" "$CPAY/CPPlugin.$SPACE_EXT" && continue
+        cpl_add_files "$CPAY/CPPlugin.$SPACE_EXT" ||
+            { echo "CPL_SPACE_UNKNOWN FLASH_FILES"; return 1; }
+    done
+    # The read-only ImageFS guest exposes no df row. Never call that a
+    # measured pass; staging all changed files still gates replacement.
+    if [ "$SPACE_NEED" -gt 4 ]; then
+        cpl_check_volume FLASH "$PLUG" || return 1
+    fi
+    return 0
+}
+
 cpl_install() {
     CPAY="$USB/CPL"
     CDIR=/mnt/hbdebug/cpl
@@ -258,6 +320,8 @@ cpl_install() {
         return 0
     }
 
+    prog "4 CHECKING FREE SPACE"
+    cpl_space || return 1
     prog "5 SAVING LOGS"
     cpl_logs
 

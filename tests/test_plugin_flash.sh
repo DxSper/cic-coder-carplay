@@ -18,11 +18,31 @@ verify() { [[ $1 == verify ]] && cmp -s "$2" "$3"; }
 prog() { :; }
 flush() { :; }
 mount() { :; }
-cpl_logs() { :; }
+cpl_logs() { touch "$work/collected"; }
 cpl_dsp() { :; }
 cpl_icons() { :; }
 cpl_switches() { :; }
 inst() { :; }
+df() {
+    local free=64000
+    case "$fault:$2" in
+        empty:*) return 0 ;;
+        invalid:*) echo "No such file or directory"; return 0 ;;
+        disk:"$work/hdd") free=12 ;;
+        backup:"$USB") free=2048 ;;
+        flash:"$PLUG") free=1 ;;
+    esac
+    echo "/dev/test 64000 $((64000-free)) $free 1% /mnt/test"
+}
+mkdir -p "$work/hdd/cpl/logs"
+truncate -s 3145728 "$work/hdd/cpl/logs/old.log"
+for fault in empty invalid disk backup flash; do
+    if (set +u; cpl_install) > "$work/log" 2>&1 || [[ -e "$work/collected" ]]; then
+        echo "FAIL: $fault reached installation"
+        exit 1
+    fi
+    grep '^CPL_SPACE_' "$work/log"
+done
 cp() {
     if [[ $fault == copy && $2 == "$PLUG/CPL/"*"CPPlugin.$ext"* ]]; then return 1; fi
     command cp "$@"
