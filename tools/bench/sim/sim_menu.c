@@ -29,6 +29,7 @@ static int s_none(void) { return 0; }
 #include <sched.h>
 #include <dirent.h>
 #include <fcntl.h>
+static int selected_yes;
 static void s_ext(int x, const char *s, int sc); static void s_inst(double e, int cycle); static int s_wr(int revert); static void s_text(const char *s);
 #define clock_gettime(a,b) s_clock(b)
 #define usleep(u) pump(T + (u) / 1e6)
@@ -125,7 +126,14 @@ enum { has_install = 1 };
 #else
 enum { has_install = 0 };
 #endif
-static int xmin, xmax; static void s_ext(int x, const char *s, int sc) { int X = x + (int)strlen(s) * 6 * sc - sc - 1; if (x < xmin) xmin = x; if (X > xmax) xmax = X; } int gf_draw_rect(gf_context_t a, int x, int y, int X, int Y) { if (x < xmin) xmin = x; if (X > xmax) xmax = X; return 0; }
+static int xmin, xmax; static void s_ext(int x, const char *s, int sc) { int X = x + (int)strlen(s) * 6 * sc - sc - 1; if (x < xmin) xmin = x; if (X > xmax) xmax = X; }
+int gf_draw_rect(gf_context_t a, int x, int y, int X, int Y) {
+    /* Confirmation selection rectangle on the 1280x480 fixture. */
+    if (x==1280/3 && X-x+1==1280/3 && Y-y+1==46) selected_yes=(y==480/2+60-10);
+    if (x < xmin) xmin = x;
+    if (X > xmax) xmax = X;
+    return 0;
+}
 int lmgrComponentConnect(void) { return 0; }
 int lmgrComponentDisconnect(void) { return 0; }
 int lmgrRegisterDisplayable(int a, int b, int c, int d) { return 0; }
@@ -143,7 +151,33 @@ static struct { double t; int turn, push; } S[64]; static int ns, si;
 static char hist[6000]; static unsigned long long rx; static unsigned rnd(unsigned n) { rx ^= rx << 13; rx ^= rx >> 7; rx ^= rx << 17; return (unsigned)(rx >> 20) % n; }
 static void h_(const char *f, ...) { va_list a; size_t n = strlen(hist); if (n > 5800) return; va_start(a, f); vsnprintf(hist + n, sizeof hist - n, f, a); va_end(a); }
 static void *stopj[5];
-static void __attribute__((noinline)) pump(double to) { while (si < ns && S[si].t <= to) { if (S[si].t > T) T = S[si].t; h_("  %.2f %s%d\n", S[si].t, S[si].push ? "APPUI" : "tourne ", S[si].turn); EV_PUT(S[si].turn, S[si].push); si++; } if (to > T) T = to; if (T > t_end) __builtin_longjmp(stopj, 1); }
+enum input_kind { GESTURE, LOST, FOUND, OVERFLOW };
+struct step { double at; int page, turn; enum input_kind kind; };
+static const struct step *timeline;
+static double first_stall;
+static void viol(const char *k);
+static void __attribute__((noinline)) pump(double to) {
+    while (si < ns && S[si].t <= to) {
+        if (S[si].t > T) T = S[si].t;
+        enum input_kind kind = timeline ? timeline[si].kind : GESTURE;
+        if (timeline && timeline[si].page != vis) viol("input: unexpected page before event");
+        if ((kind==LOST || kind==OVERFLOW) && !selected_yes)
+            viol("input: YES was not selected before reset");
+        if (kind == LOST) { h_("  %.2f lost\n", T); knob_lost(); }
+        else if (kind == FOUND) { h_("  %.2f found\n", T); g_knob=1; }
+        else if (kind == OVERFLOW) {
+            h_("  %.2f queue overflow\n", T);
+            EV_PUT(0,1);
+            for (int j=0; j<NEV; ++j) EV_PUT(-1,0);
+        } else {
+            h_("  %.2f %s%d\n", S[si].t, S[si].push ? "APPUI" : "tourne ", S[si].turn);
+            EV_PUT(S[si].turn, S[si].push);
+        }
+        si++;
+    }
+    if (to > T) T = to;
+    if (T > t_end) __builtin_longjmp(stopj, 1);
+}
 static int titles, drew; static void s_text(const char *s) { int was = pg; pg = -1;
     if (status_test) {
         size_t n = strlen(screen);
@@ -156,7 +190,13 @@ static int titles, drew; static void s_text(const char *s) { int was = pg; pg = 
     else { static const char *d[] = { "CODING DONE - OK", "ORIGINAL RESTORED", "NOT APPLIED", "ALREADY CODED", "DRY-RUN", "WRITE FAILED", "KEEP IGNITION ON", "ERROR", "CANCELLED", "TIMEOUT", "CODING WRITTEN", "REMOVING CARPLAY", "INSTALL REQUESTED", "INSTALL BLOCKED", "NOT STARTED", "STATE UNKNOWN" }; unsigned i;
         for (i = 0; i < 16; i++) if (!strcmp(s, d[i])) { pg = i == 6 ? P_ALARM : P_DONE; strcpy(big, s); } }
     if (pg < 0) pg = was; else titles++; }
-int gf_draw_flush(gf_context_t a) { if (fail_flush) return 1; drew = 1; if (block > 0 && !rnd(3)) pump(T + rnd(30) / 10.0 * block); return 0; }
+int gf_draw_flush(gf_context_t a) {
+    if (fail_flush) return 1;
+    drew = 1;
+    if (first_stall) { pump(T + first_stall); first_stall=0; }
+    if (block > 0 && !rnd(3)) pump(T + rnd(30) / 10.0 * block);
+    return 0;
+}
 /* seen_t : dates ou la page a l'ecran a ete (re)dessinee apres un appui, l'utilisateur l'a donc revue */
 static int seen_ev;
 int lmgrUpdateVfb(int c) { int p = 0; if (drew && !titles) { printf("%s\n", hist); printf("SIM INVALIDE : titre de page inconnu, adapter s_text()\n"); exit(9); } titles = drew = 0; for (; seen_ev < g_evr; seen_ev++) p |= g_ev[seen_ev % NEV].push; if (vis != pg) nseen = 0; if ((p || vis != pg) && nseen < 64) seen_t[nseen++] = T; if (vis != pg) { vis = pg; vis_t = T; h_("  %.2f [ecran : %s%s%s]\n", T, PN[pg], pg >= P_ALARM ? " " : "", pg >= P_ALARM ? big : ""); } return 0; }
@@ -300,7 +340,97 @@ static void display_buffers(void) {
     if(bound_sids) viol("menu bound a wrong-sized surface");
     g_n=0;
 }
+/* Feed the real CCS decoder, including identity checks and release filtering.
+ * Non-push fields are synthetic, not a mapping of physical BACK/tilt keys. */
+static void knob_samples(void) {
+    FILE *f=tmpfile();
+    if(!f){ perror("knob samples"); exit(9); }
+    g_fd_ro=fileno(f); g_prof=&HMI_PROFILES[0];
+    g_nrot=g_npsh=1; g_rot[0]=0; g_psh[0]=512;
+    struct sample { unsigned pos,count,down,field_delta,flags; int turn,push; };
+    static const struct sample samples[]={
+        {65535,1,1,0,1,0,0}, /* held at discovery */
+        {65535,1,1,0,1,0,0},
+        {0,2,0,0,1,1,0}, {65535,2,0,0,1,-1,0}, /* wrap both ways */
+        {65535,3,1,0,1,0,0}, /* bounce after only two quiet polls */
+        {65535,4,0,0,1,0,0}, {65535,4,0,0,1,0,0}, {65535,4,0,0,1,0,0},
+        {65535,5,1,0,1,0,1}, {65535,5,1,0,1,0,0},
+        {65535,6,0,0,1,0,0}, {65535,6,0,0,1,0,0}, {65535,6,0,0,1,0,0},
+        {20,7,1,1,1,0,0}, {65535,8,1,2,1,0,0}, /* reject +/-21 */
+        {19,9,1,3,1,20,0}, {65535,10,1,4,1,-20,0},
+        {65535,11,1,0,0,0,0}, /* missing push flag */
+        {65535,13,0,0,1,0,1}, /* complete tap between polls */
+        {65535,13,0,0,1,0,0}, {65535,15,0,0,1,0,0}
+    };
+    ns=0; hist[0]=0; runs++;
+    for(unsigned i=0;i<sizeof samples/sizeof *samples;i++){
+        const struct sample *s=samples+i;
+        unsigned data[256]={0};
+        unsigned *button=data+(512+g_prof->psh_state)/4;
+        data[0]=g_prof->vt_rotary+8; data[128]=g_prof->vt_push+8;
+        data[g_prof->rot_state/4]=s->pos<<16;
+        button[0]=s->count; button[1]=s->down;
+        button[3]=g_prof->field_press+s->field_delta; button[4]=s->flags;
+        if(fseek(f,0,SEEK_SET) || fwrite(data,sizeof data,1,f)!=1 || fflush(f)){
+            perror("knob sample data"); exit(9);
+        }
+        int turn,push,rc=sample_knob(i==0,&turn,&push);
+        h_("poll %u: rc=%d turn=%d push=%d expected %d/%d\n",i,rc,turn,push,s->turn,s->push);
+        if(rc || turn!=s->turn || push!=s->push) viol("input: decoded knob sample");
+    }
+    fclose(f); g_fd_ro=-1; g_prof=NULL; g_nrot=g_npsh=g_release_polls=0;
+}
+
+static void timed_input(const char *name,const struct step *steps,int count,
+                        double stall,const char *expected,double done_at){
+    char *av[]={"dxmenu","300","5",NULL};
+    T=block=vis_t=shown_at=restored_at=0; t_end=25; first_stall=stall;
+    si=nw=pg=vis=nseen=seen_ev=titles=drew=shows=restores=0;
+    last_alarm=prev_pg=ninst=input_reset=g_evr=g_evw=g_knob=g_n=0;
+    g_verdict=-1; g_log=NULL; big[0]=hist[0]=0; runs++;
+    selected_yes=0; timeline=steps; ns=count; h_("%s\n",name);
+    for(int i=0;i<count;i++){
+        S[i].t=steps[i].at; S[i].turn=steps[i].turn;
+        S[i].push=steps[i].kind==GESTURE && !steps[i].turn;
+    }
+    int rc;
+    if(__builtin_setjmp(stopj)) rc=-1; else rc=menu_main(3,av);
+    timeline=NULL; first_stall=0;
+    h_("done=%s at %.3f restored %.3f rc=%d\n",big,vis_t,restored_at,rc);
+    if(rc || si!=ns || nw || ninst || shows!=1 || restores!=1 ||
+       vis!=P_DONE || strcmp(big,expected) || vis_t<done_at-0.001 ||
+       vis_t>done_at+0.05 || restored_at-vis_t<11.999 || restored_at-vis_t>12.05)
+        viol(name);
+}
+static void input_scripts(void){
+    knob_samples();
+#define TIMED(name,stall,title,end,...) do { static const struct step seq[]={__VA_ARGS__}; \
+    timed_input(name,seq,sizeof seq/sizeof *seq,stall,title,end); } while(0)
+#define OPEN_APPLY {1,P_MENU,6},{2,P_MENU,0}
+#define SELECT_YES OPEN_APPLY,{3,P_CW,1}
+#define CANCEL_FROM_APPLY {4.5,P_MENU,2},{5,P_MENU,0}
+    TIMED("input: startup noise",0.5,"TIMEOUT",5,
+          {0.1,P_NONE,6},{0.2,P_NONE,0},{0.3,P_NONE,1},{0.4,P_NONE,0});
+    TIMED("input: early confirmation noise",0,"TIMEOUT",7,
+          OPEN_APPLY,{2.1,P_CW,1},{2.2,P_CW,0});
+    TIMED("input: back via NO",0,"CANCELLED",5,
+          SELECT_YES,{3.5,P_CW,-1},{4,P_CW,0},CANCEL_FROM_APPLY);
+    TIMED("input: reconnect drops queued push and clears YES",0,"CANCELLED",5,
+          SELECT_YES,{3.5,P_CW,0},{3.5,P_CW,0,LOST},{3.8,P_CW,0,FOUND},
+          {4,P_CW,0},CANCEL_FROM_APPLY);
+    TIMED("input: overflow clears YES",0,"CANCELLED",5,
+          SELECT_YES,{3.5,P_CW,0,OVERFLOW},{4,P_CW,0},CANCEL_FROM_APPLY);
+    TIMED("input: lost controller expires",0,"TIMEOUT",8,
+          SELECT_YES,{3.5,P_CW,0,LOST});
+    TIMED("input: late push cannot revive YES",0,"TIMEOUT",8,
+          SELECT_YES,{8.1,P_DONE,0});
+#undef CANCEL_FROM_APPLY
+#undef SELECT_YES
+#undef OPEN_APPLY
+#undef TIMED
+}
 static void scripts(void) { display_buffers(); status_scripts(); unknown_version(); car = bad_read = 0;
+    input_scripts();
 #define SC(name, rc, want, res, ...) { static const int g[] = { __VA_ARGS__ }; script(name, g, sizeof g / sizeof *g, rc, want, res); }
     SC("APPLY, OUI", 0, 1, 10, 6, 0, 1, 0) SC("RESTORE, OUI", 0, 2, 11, 7, 0, 1, 0) SC("APPLY, NON par defaut, CANCEL", 0, 0, 0, 6, 0, 0, 2, 0)
     SC("RESTORE, NON par defaut, CANCEL", 0, 0, 0, 7, 0, 0, 1, 0) SC("CANCEL", 0, 0, 0, 8, 0) SC("rien", 0, 0, 0, 1)
