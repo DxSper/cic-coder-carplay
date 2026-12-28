@@ -119,7 +119,11 @@ cpl_switches() {
     for N in $CPL_SET_ONLY; do
         cpl_kept "$N" && continue
         [ -f "$USB/CPLSET/$N" ] || continue
-        inst "$USB/CPLSET/$N" "$CDIR/$N" 644 && echo "SWITCH_SET $N"
+        inst "$USB/CPLSET/$N" "$CDIR/$N" 644 || {
+            echo "SWITCH_FAILED $N"
+            return 1
+        }
+        echo "SWITCH_SET $N"
     done
     for N in $CPL_ONCE; do
         U="$USB/CPLSET/${N%.*}.used"
@@ -137,7 +141,12 @@ cpl_switches() {
             rm -f "$CDIR/$N" && echo "SWITCH_REMOVED $N (not on stick)"
         fi
     done
+    # Windows editors leave a CR after each option. Strip only that byte,
+    # before matching the menu-owned pair or the owner's saved settings.
+    CPL_CR=$(printf '\r' 2>/dev/null || print -n '\r') || return 1
     for N in $CPL_SWITCHES; do
+        N=${N%"$CPL_CR"}
+        [ -n "$N" ] || continue
         case "${CIC_CPL_MODE:-default}:$N" in
             hud:arrows.on|hud:hudview.on|standard:arrows.on|standard:hudview.on) continue ;;
         esac
@@ -150,7 +159,10 @@ cpl_switches() {
         cpl_kept "$N" && continue
         [ "$N" = maxfps.txt ] && continue
         if [ -f "$USB/CPLSET/$N" ]; then
-            inst "$USB/CPLSET/$N" "$CDIR/$N" 644 || echo "SWITCH_FAILED $N"
+            inst "$USB/CPLSET/$N" "$CDIR/$N" 644 || {
+                echo "SWITCH_FAILED $N"
+                return 1
+            }
             echo "SWITCH_SET $N"
         elif [ -f "$CDIR/$N" ] && cpl_here; then
             rm -f "$CDIR/$N" && echo "SWITCH_REMOVED $N (not on stick)"
