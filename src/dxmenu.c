@@ -112,6 +112,7 @@ static const struct { int byte; unsigned char mask; const char *name; } FEAT[NOP
 
 /* Resolve input separately from the PSdzData coding catalogue. */
 #include "hmi_dynamic.h"
+#include "cic_capabilities.h"
 #include "verdict.h"
 static const struct hmi_profile *g_prof;
 static char g_hmiver[48];                  /* build string found in HmiMain, for log + UI */
@@ -734,7 +735,18 @@ int main(int argc,char**argv){
             rc=g_n ? show_status(dev,cid,&refusal,&shown) : 1;
             L("refusal display=%d elapsed=%.2fs\n",rc,now()-t_act);
             release_display(cid,shown);
-            if(g_log) log_unknown_caf();
+            if(g_log){
+                /* The input thread never ran. A complete block read says
+                 * nothing about the controller, firmware or write support. */
+                struct cic_capabilities observed={0};
+                char summary[256];
+                if(g_n){ observed.width=w; observed.height=h; }
+                observed.display=rc ? CIC_UNAVAILABLE : CIC_AVAILABLE;
+                observed.coding_read=CIC_AVAILABLE;
+                if(!cic_capabilities_summary(summary,sizeof summary,&observed))
+                    L("capabilities %s\n",summary);
+                log_unknown_caf();
+            }
             return 0;
         }
     }

@@ -310,6 +310,9 @@ static void unknown_case(enum repeat_case scenario, int e84, const char *expecte
     rewind(refusal_log);
     log[fread(log,1,sizeof log-1,refusal_log)]=0;
     if (caf_opens!=2 || !strstr(log,expected)) viol(expected);
+    if (!strstr(log,"capabilities build=unknown resolution=1280x480 dsp=unknown "
+                    "display=available knob=unknown coding_read=available audio=unknown usb=unknown"))
+        viol("unknown CAFD: observations missing or inferred");
     fclose(refusal_log);
     g_log=refusal_log=NULL;
     if (scenario==BAD_MIRROR) B_mir[0]^=1;

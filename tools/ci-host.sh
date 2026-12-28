@@ -20,6 +20,8 @@ GCC=${GCC:-gcc}
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
 "$GCC" -std=c99 -O2 -Wall -Wextra -Werror -Isrc tools/bench/sim/check_hmi.c -o "$T/check_hmi"
+"$GCC" -std=c99 -O2 -Wall -Wextra -Werror tests/cic_capabilities_test.c -o "$T/cic_capabilities"
+"$T/cic_capabilities"
 mkdir "$T/MFI"
 # Nonfunctional size fixtures for the prerequisite checks.
 dd if=/dev/zero of="$T/MFI/identity.pk8" bs=67 count=1 status=none

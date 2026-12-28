@@ -188,6 +188,16 @@ six native reads tracked four simulated HMI states (all inactive, all
 active, REMOTE_HMI restricted with the rest active, all inactive again).
 This exercises the guest dictionary, not software from either owner.
 
+## What the menu actually observed
+
+After an unknown F9 refusal, source builds log a `capabilities` line in
+`DXMENU.TXT`. Resolution is the first collected drawing surface, not a
+screen model. `display=available` means the refusal rendering path
+completed. `coding_read=available` means the first HMI, signature and
+CAF_ID reads returned the requested lengths, not that coding is supported.
+The controller thread never started on this path, so `knob=unknown` is
+expected. Build, DSP, audio and USB capabilities are not inferred.
+
 ## Regression evidence
 
 `sh tools/bench/sim/run_menu.sh src/dxmenu.c 20000` tests the real menu
