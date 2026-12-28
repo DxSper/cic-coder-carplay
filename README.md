@@ -52,7 +52,7 @@ Keep the USB connected until installation and any restart finish. Open **CD/Mult
 
 The [catalogue](src/catalog.h) lists **74 CAFD versions**, not 74 tested cars.
 The [36 other F9 versions reviewed](docs/F9-REVIEW.md) remain unsupported.
-Browse [individual reports and bench results](docs/compatibility-reports.csv)
+Browse the [compatibility matrix](docs/COMPAT-MATRIX.md) or [individual reports](docs/compatibility-reports.csv)
 by vehicle, build, CAFD and stick version. `community` means an unverified
 owner report; `host` and `qnx` are simulations. `unknown` is not a match.
 The F11 report does not establish whether coding was already enabled.

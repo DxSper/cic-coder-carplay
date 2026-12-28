@@ -1,4 +1,5 @@
 report,vehicle,year,origin,hmi_build,cafd,stick_version,evidence,scenario,outcome,persistence,reference
+E70-01,E70,2011,unknown,unknown,015_015_015,v0.3.0,community,menu,catalogue_refusal,not_applicable,E84-DIAGNOSTIC.md
 E84-01,E84,2009,factory,unknown,015_015_015,v0.3.0,community,menu,catalogue_refusal,not_applicable,E84-DIAGNOSTIC.md
 F11-01,F11,unknown,unknown,unknown,unknown,unknown,community,carplay,reported_working,unknown,SpoolStreet public USB install thread post 4
 SIM-01,synthetic,unknown,synthetic,unknown,015_015_015,v0.3.0,host,menu,catalogue_refusal,not_applicable,E84-DIAGNOSTIC.md

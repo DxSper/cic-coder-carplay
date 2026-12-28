@@ -32,6 +32,13 @@ The series mapping is not a per-vehicle CAFD assignment. The missing
 coverage explains why these data sets cannot resolve the case, not why
 the unit returned that value.
 
+The X5 has a different data path: in both editions `brref.xml` lines
+18–22 put `E070` under `E070`, not `E89X`. Both also lack
+`mainseries/E070` and `kiswb/E070`. The same refusal on these two chassis
+does not identify a common coding index. For a replacement unit, identify
+the donor CIC separately. A useful comparison needs the actual CIC coding
+index and a named parameter reading from that unit, not just its chassis.
+
 ## Connection or coding layout?
 
 A community report describes USB Ethernet configuration in an F13 firmware
