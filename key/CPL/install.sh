@@ -324,42 +324,44 @@ cpl_install() {
         # One level at a time: the CIC's mkdir -p walks up to /mnt, which fails there (wdijahah's 2026.12.19).
         [ -d "${CTARGET%/*}" ] || mkdir "${CTARGET%/*}" || COK=0
         [ "$COK" = 1 ] && { [ -d "$CTARGET" ] || mkdir "$CTARGET" || COK=0; }
-        rm -f "$CTARGET"/.CPPlugin.*.new
+        # Stage the entire changed set before touching any installed file.
+        # A failed copy is not evidence that deleting the old plugin is safe.
+        CSTAGED=
         for S in so xml manifest; do
             [ "$COK" = 1 ] || break
             "$V" verify "$CTARGET/CPPlugin.$S" "$CTMP.$S" && continue
-            if cp "$CTMP.$S" "$CTARGET/.CPPlugin.$S.new" && "$V" verify "$CTARGET/.CPPlugin.$S.new" "$CTMP.$S"; then
-                chmod 555 "$CTARGET/.CPPlugin.$S.new"
-                mv -f "$CTARGET/.CPPlugin.$S.new" "$CTARGET/CPPlugin.$S" && "$V" verify "$CTARGET/CPPlugin.$S" "$CTMP.$S" || COK=0
-            else
-                # Tight /mnt/EFS_RO NOR flash: remove the old file first so we do not need 2x live space at once.
-                rm -f "$CTARGET/.CPPlugin.$S.new"
-                if [ -f "$CTARGET/CPPlugin.$S" ]; then
-                    cpl_free_kb "$CTARGET"
-                    cpl_size_kb "$CTARGET/CPPlugin.$S"
-                    OLDKB=$SZKB
-                    cpl_size_kb "$CTMP.$S"
-                    if [ -n "$FREEKB" ] && [ -n "$OLDKB" ] && [ -n "$SZKB" ] && [ $((FREEKB + OLDKB)) -lt "$SZKB" ]; then
-                        echo "CPL_PLUGIN_NO_SPACE CPPlugin.$S (needs $SZKB KB, $FREEKB KB free + $OLDKB KB of the old file; old file kept)"
-                        COK=0
-                    else
-                        echo "CPL_PLUGIN_LOW_SPACE_FALLBACK CPPlugin.$S"
-                        rm -f "$CTARGET/CPPlugin.$S"
-                        CGONE=1
-                        flush
-                        cp "$CTMP.$S" "$CTARGET/CPPlugin.$S" && chmod 555 "$CTARGET/CPPlugin.$S" && "$V" verify "$CTARGET/CPPlugin.$S" "$CTMP.$S" || COK=0
-                    fi
-                else
-                    COK=0
-                fi
-            fi
+            STAGE="$CTARGET/.CPPlugin.$S.new"
+            rm -f "$STAGE" || { COK=0; break; }
+            CSTAGED="$S $CSTAGED"
+            cp "$CTMP.$S" "$STAGE" && chmod 555 "$STAGE" &&
+                "$V" verify "$STAGE" "$CTMP.$S" || COK=0
         done
-        rm -f "$CTARGET"/.CPPlugin.*.new
+        if [ "$COK" = 1 ]; then
+            flush
+            # Reverse staging order puts the executable last.
+            for S in $CSTAGED; do
+                mv -f "$CTARGET/.CPPlugin.$S.new" "$CTARGET/CPPlugin.$S" &&
+                    "$V" verify "$CTARGET/CPPlugin.$S" "$CTMP.$S" || {
+                        echo "CPL_PLUGIN_COMMIT_FAILED CPPlugin.$S"
+                        COK=0
+                        break
+                    }
+            done
+        else
+            echo "CPL_PLUGIN_STAGE_FAILED (installed files unchanged)"
+        fi
+        for S in $CSTAGED; do
+            rm -f "$CTARGET/.CPPlugin.$S.new"
+        done
         flush
-        mount -ur /mnt/EFS_RO || mount -u -r /dev/fs0p3 /mnt/EFS_RO
+        mount -ur /mnt/EFS_RO || mount -u -r /dev/fs0p3 /mnt/EFS_RO || {
+            echo "CPL_REMOUNT_RO_FAILED"
+            COK=0
+        }
         flush
         if [ "$COK" != 1 ]; then
-            echo "CPL_PLUGIN_WRITE_FAILED (old files left in place)"
+            echo "CPL_PLUGIN_WRITE_FAILED"
+            rm -f "$CTMP.so" "$CTMP.xml" "$CTMP.manifest"
             ls -l "$CTARGET"
             return 1
         fi
