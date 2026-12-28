@@ -10,10 +10,12 @@ bash tests/test_support.sh
 "${PYTHON:-python}" -I -B tests/test_compat_matrix.py
 "${PYTHON:-python}" -I -B tests/test_f9_inventory.py
 "${PYTHON:-python}" -I -B tests/test_release.py
+"${PYTHON:-python}" -I -B tests/test_hmi_evidence.py
 "${PYTHON:-python}" -I -B tests/test_refusal_report.py
 GCC=${GCC:-gcc}
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
+"$GCC" -std=c99 -O2 -Wall -Wextra -Werror -Isrc tools/bench/sim/check_hmi.c -o "$T/check_hmi"
 mkdir "$T/MFI"
 # Nonfunctional size fixtures for the prerequisite checks.
 dd if=/dev/zero of="$T/MFI/identity.pk8" bs=67 count=1 status=none
