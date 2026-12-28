@@ -9,6 +9,17 @@ On 2026-12-28 the 110 F9 files in PSdZData 4.37.31 and the 110 in
 inventory (220/220). Subtracting the 74 distinct version IDs in
 [`src/catalog.h`](../src/catalog.h) leaves the 36 IDs below.
 
+Reproduce the comparison offline with two local `swe/cafd` directories:
+
+```text
+python -I tools/f9_inventory.py OLD/swe/cafd NEW/swe/cafd --history F9_VERSIONS.csv
+```
+
+Omit `--history F9_VERSIONS.csv` for a file-only comparison. The JSON
+distinguishes added, removed and changed versions, including replacements
+of equal size. Historical field names are used only when both the size
+and SHA-256 match. Keep the inputs and raw inventory local.
+
 The file inventory establishes which versions exist. A separate historical
 group 3000 name table supplies the names below. An unlisted name does not
 prove that a function is absent. A listed name does not establish its
